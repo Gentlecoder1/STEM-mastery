@@ -51,6 +51,24 @@ def test_concept_quiz_pass_persists_mastery(client: TestClient, learner_state: F
     ]
 
 
+def test_concept_quiz_includes_theory_answers_in_aggregate_score(client: TestClient) -> None:
+    response = client.post(
+        "/api/v1/concepts/concept-velocity/quiz/submit",
+        json={
+            "responses": [
+                {"questionId": "q-velocity-1", "response": "b"},
+                {"questionId": "q-velocity-2", "response": "a"},
+                {"questionId": "q-velocity-3", "response": "Velocity is a vector."},
+            ]
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["correct"] == 3
+    assert response.json()["total"] == 3
+    assert response.json()["scorePct"] == 100
+
+
 def test_concept_quiz_failure_returns_graph_remediation(client: TestClient) -> None:
     response = client.post(
         "/api/v1/concepts/concept-velocity/quiz/submit",

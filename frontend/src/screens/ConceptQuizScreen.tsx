@@ -72,7 +72,9 @@ export default function ConceptQuizScreen({ navigation, route }: RootScreenProps
       conceptId,
       correct: mark.correct,
       correctOptionId,
-      explanation: coverageFeedback(mark.coverage),
+      explanation: mark.correct === null
+        ? 'This answer could not be graded on this device. It will be sent with your quiz for server grading.'
+        : coverageFeedback(mark.coverage),
       prerequisites: [],
       relatedConcepts: [],
     };
@@ -421,7 +423,7 @@ export default function ConceptQuizScreen({ navigation, route }: RootScreenProps
                 ? checked.correctOptionId
                   ? 'Not quite. The correct option is highlighted.'
                   : checked.explanation ?? 'Not quite.'
-                : checked.explanation ?? 'Response recorded.'}
+                : checked.explanation ?? 'This answer could not be graded and was not included in the score.'}
           </Text>
         ) : null}
         {error ? <Text style={styles.error}>{error}</Text> : null}
