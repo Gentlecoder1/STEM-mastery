@@ -1,12 +1,26 @@
 import type { CatalogTopic, Concept } from '../types/catalog';
 
-export const MIN_STUDY_SECONDS = 10 * 60;
-export const LESSONS_PER_SESSION = 3;
+export const MAX_CONCEPTS_PER_SESSION = 5;
 
 type PathCatalog = {
   getConcept: (id: string) => Concept | undefined;
   getTopicConceptIds: (topicId: string) => string[];
 };
+
+export function findAvailableConcept(
+  concepts: readonly Concept[],
+  excludedIds: readonly string[],
+  preferredSubjectIds: readonly string[],
+  canStudy: (id: string) => boolean,
+): Concept | undefined {
+  const excluded = new Set(excludedIds);
+  const available = concepts.filter(
+    (concept) => !excluded.has(concept.id) && concept.hasLesson && canStudy(concept.id),
+  );
+  return available.find((concept) =>
+    concept.subjectIds.some((subjectId) => preferredSubjectIds.includes(subjectId)),
+  ) ?? available[0];
+}
 
 export function studyBatch(
   catalog: PathCatalog,
@@ -18,7 +32,7 @@ export function studyBatch(
   const index = order.indexOf(conceptId);
   const following = index < 0 ? [] : order.slice(index + 1);
   return [conceptId, ...following.filter((id) => canStudy(id) && catalog.getConcept(id)?.hasLesson)]
-    .slice(0, LESSONS_PER_SESSION);
+    .slice(0, MAX_CONCEPTS_PER_SESSION);
 }
 
 export function nextTopicLesson(

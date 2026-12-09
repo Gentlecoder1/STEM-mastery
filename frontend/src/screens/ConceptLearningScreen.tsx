@@ -1,7 +1,7 @@
 import { useConnectivity } from '../connectivityContext';
-import { MIN_STUDY_SECONDS, studyBatch } from '../lib/learningPath';
-import { useEffect, useMemo, useState } from 'react';
-import { AppState, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { studyBatch } from '../lib/learningPath';
+import { useEffect, useMemo } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -122,9 +122,6 @@ export default function ConceptLearningScreen({
     catalog, conceptId, topicId, (id) => !isConceptCompleted(id) && (isOnline || offline.isDownloaded(id)),
   ));
   const nextLesson = lessonIds[lessonIds.indexOf(conceptId) + 1];
-  const [studySeconds, setStudySeconds] = useState(route.params.studySeconds ?? 0);
-  const ready = studySeconds >= MIN_STUDY_SECONDS;
-  const remaining = Math.max(0, MIN_STUDY_SECONDS - studySeconds);
   const cachedContent = offline.getLessonContent(conceptId);
   useEffect(() => {
     void loadConcept(conceptId);
@@ -139,26 +136,16 @@ export default function ConceptLearningScreen({
     [cachedContent],
   );
   const hasContent = lessonItems.length > 0;
-  useEffect(() => {
-    if (!hasContent || ready) return;
-    const timer = setInterval(() => {
-      if (AppState.currentState === 'active' && navigation.isFocused()) {
-        setStudySeconds((seconds) => Math.min(MIN_STUDY_SECONDS, seconds + 1));
-      }
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [hasContent, navigation, ready]);
 
   const continueStudy = () => {
-    if (!nextLesson && (!ready || !hasContent)) return;
     if (hasContent) offline.markLessonComplete(conceptId);
     if (nextLesson) {
       navigation.replace('ConceptLearning', {
-        ...route.params, conceptId: nextLesson, topicId, lessonIds, studySeconds,
+        ...route.params, conceptId: nextLesson, topicId, lessonIds,
       });
       return;
     }
-    if (topicId) {
+    if (topicId && route.params.assessTopic) {
       const topicTitle = catalog.topics.find((topic) => topic.id === topicId)?.name ?? 'Topic';
       navigation.replace('TopicQuiz', { topicId, topicTitle, studiedIds: lessonIds, returnToConceptId });
       return;
@@ -209,7 +196,7 @@ export default function ConceptLearningScreen({
           </Text>
         </View>
         <Text style={styles.headerCounter}>
-          Lesson {lessonIds.indexOf(conceptId) + 1} of {lessonIds.length}
+          Concept {lessonIds.indexOf(conceptId) + 1} of {lessonIds.length}
         </Text>
       </View>
 
@@ -220,9 +207,6 @@ export default function ConceptLearningScreen({
           { paddingBottom: insets.bottom + 104 },
         ]}
       >
-        <Text style={styles.missingText}>
-          {ready ? 'Study time complete' : `Study time left before assessment: ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}`}
-        </Text>
         {lessonItems.map((item) => (
           <ContentCard key={item.id} item={item} conceptTitle={concept?.title ?? 'Concept'} />
         ))}
@@ -237,9 +221,8 @@ export default function ConceptLearningScreen({
           <Text style={styles.secondaryText}>Exit lesson</Text>
         </Pressable>
         <Pressable
-          style={[styles.primaryButton, !nextLesson && !ready && { opacity: 0.5 }]}
+          style={styles.primaryButton}
           onPress={continueStudy}
-          disabled={!nextLesson && !ready}
           accessibilityRole="button"
         >
           <Text style={styles.primaryText}>{nextLesson ? 'Next lesson' : 'Start assessment'}</Text>

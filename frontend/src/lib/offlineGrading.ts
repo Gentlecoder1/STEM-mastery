@@ -9,7 +9,7 @@
  */
 
 import { sha256Hex } from './sha256';
-import { QUIZ_PASS_RATIO, type QuizQuestion } from '../types/catalog';
+import type { QuizQuestion } from '../types/catalog';
 
 const STOPWORDS = new Set(
   (
@@ -80,7 +80,7 @@ export function summariseOffline(questions: QuizQuestion[], marks: OfflineMark[]
   const correct = graded.filter((mark) => mark.correct).length;
   const scorePct = total ? Math.round((correct / total) * 100) : 0;
   const unmarked = questions.length - total;
-  return { correct, total, scorePct, passed: total > 0 && correct / total >= QUIZ_PASS_RATIO, unmarked };
+  return { correct, total, scorePct, passed: total > 0 && scorePct === 100, unmarked };
 }
 
 export function coverageFeedback(coverage: number | undefined): string | null {

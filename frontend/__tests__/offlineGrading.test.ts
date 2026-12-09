@@ -81,7 +81,7 @@ describe('markOffline', () => {
 });
 
 describe('summariseOffline', () => {
-  it('mirrors server scoring for choice and written questions', () => {
+  it('passes a concept only when every gradable answer is correct', () => {
     const marks = [markOffline(mcq, 'b'), markOffline(written, 'velocity')];
     expect(summariseOffline([mcq, written], marks)).toEqual({
       correct: 2,
@@ -89,6 +89,14 @@ describe('summariseOffline', () => {
       scorePct: 100,
       passed: true,
       unmarked: 0,
+    });
+  });
+
+  it('requires review when any gradable answer is incorrect', () => {
+    const marks = [markOffline(mcq, 'a'), markOffline(written, 'velocity')];
+    expect(summariseOffline([mcq, written], marks)).toMatchObject({
+      scorePct: 50,
+      passed: false,
     });
   });
 });

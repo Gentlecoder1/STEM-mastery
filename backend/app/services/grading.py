@@ -12,6 +12,7 @@ import re
 from typing import Any
 
 QUIZ_PASS_RATIO = 0.6
+CONCEPT_PASS_SCORE_PCT = 100
 
 # --- Offline marking keys -------------------------------------------------
 # Answer keys still never leave the backend in plain form. For offline use the

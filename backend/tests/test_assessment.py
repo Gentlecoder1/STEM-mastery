@@ -73,6 +73,27 @@ def test_concept_quiz_failure_returns_graph_remediation(client: TestClient) -> N
     ]
 
 
+def test_concept_quiz_requires_every_gradable_answer_correct(
+    client: TestClient,
+    learner_state: FakeLearnerState,
+) -> None:
+    response = client.post(
+        "/api/v1/concepts/concept-velocity/quiz/submit",
+        json={
+            "responses": [
+                {"questionId": "q-velocity-1", "response": "b"},
+                {"questionId": "q-velocity-2", "response": "b"},
+            ]
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["scorePct"] == 50
+    assert response.json()["passed"] is False
+    assert learner_state.completed == []
+    assert learner_state.concept_assessments[0]["passed"] is False
+
+
 def test_check_theory_matches_reference_keywords(client: TestClient) -> None:
     response = client.post(
         "/api/v1/concepts/concept-velocity/quiz/check",

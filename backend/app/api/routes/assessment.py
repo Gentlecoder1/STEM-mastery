@@ -91,7 +91,7 @@ async def submit_concept_quiz(
         )
     correct = int(summary["correct"])
     score_pct = int(summary["scorePct"])
-    passed = correct / total >= grading.QUIZ_PASS_RATIO
+    passed = score_pct >= grading.CONCEPT_PASS_SCORE_PCT
     concept = await repo.get_concept(concept_id)
     if concept is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Concept not found.")

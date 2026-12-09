@@ -43,26 +43,28 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (showLoading: boolean = true) => {
     const supabase = getSupabase();
     if (!supabase || !user) {
       setProfile(null);
       return;
     }
-    setIsLoading(true);
+    if (showLoading) setIsLoading(true);
     setError(null);
     try {
       setProfile(await getOrCreateProfile(supabase, user));
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'Could not load profile.');
     } finally {
-      setIsLoading(false);
+      if (showLoading) setIsLoading(false);
     }
   }, [user]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  const refreshProfile = useCallback(() => load(false), [load]);
 
   const updateProfile = useCallback(
     async (patch: ProfilePatch) => {
@@ -87,9 +89,9 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
       error,
       firstName: profile ? firstNameOf(profile.fullName) : '',
       updateProfile,
-      refreshProfile: load,
+      refreshProfile,
     }),
-    [profile, isLoading, error, updateProfile, load],
+    [profile, isLoading, error, updateProfile, refreshProfile],
   );
 
   return <ProfileContext.Provider value={value}>{children}</ProfileContext.Provider>;
