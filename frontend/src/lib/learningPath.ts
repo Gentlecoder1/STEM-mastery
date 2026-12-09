@@ -15,7 +15,7 @@ export function findAvailableConcept(
 ): Concept | undefined {
   const excluded = new Set(excludedIds);
   const available = concepts.filter(
-    (concept) => !excluded.has(concept.id) && concept.hasLesson && canStudy(concept.id),
+    (concept) => !excluded.has(concept.id) && canStudy(concept.id),
   );
   return available.find((concept) =>
     concept.subjectIds.some((subjectId) => preferredSubjectIds.includes(subjectId)),
@@ -46,7 +46,7 @@ export function nextTopicLesson(
   const sameSubject = topics.filter((topic) => topic.subjectId === current.subjectId);
   for (const topic of sameSubject.slice(sameSubject.indexOf(current) + 1)) {
     const conceptId = catalog.getTopicConceptIds(topic.id)
-      .find((id) => canStudy(id) && catalog.getConcept(id)?.hasLesson);
+      .find((id) => canStudy(id));
     if (conceptId) return { conceptId, topicId: topic.id };
   }
   return undefined;

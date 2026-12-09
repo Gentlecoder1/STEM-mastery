@@ -47,7 +47,7 @@ describe('studyBatch', () => {
 });
 
 describe('findAvailableConcept', () => {
-  it('prefers an available lesson in the same subject and excludes the assessed batch', () => {
+  it('prefers an unassessed concept in the same subject', () => {
     const concepts = [
       { ...makeConcept('other-subject'), subjectIds: ['chemistry'] },
       makeConcept('same-subject'),
@@ -62,7 +62,14 @@ describe('findAvailableConcept', () => {
     )?.id).toBe('same-subject');
   });
 
-  it('falls back to another subject when no matching lesson is available', () => {
+  it('can select a lesson candidate when the catalog summary omits lesson availability', () => {
+    const concepts = [makeConcept('summary-omitted', false)];
+
+    expect(findAvailableConcept(concepts, [], ['physics'], () => true)?.id)
+      .toBe('summary-omitted');
+  });
+
+  it('falls back to another subject when no matching concept is available', () => {
     const concepts = [{ ...makeConcept('other-subject'), subjectIds: ['chemistry'] }];
 
     expect(findAvailableConcept(concepts, [], ['physics'], () => true)?.id)

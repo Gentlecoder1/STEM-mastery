@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -150,7 +150,7 @@ export default function ConceptQuizScreen({ navigation, route }: RootScreenProps
     id !== conceptId && !isConceptCompleted(id) && (isOnline || offline.isDownloaded(id));
   const canOpenLesson = (id: string) =>
     !assessmentIds.includes(id)
-    && Boolean(getConcept(id)?.hasLesson)
+    && !isConceptCompleted(id)
     && (isOnline || offline.isDownloaded(id));
   const remainingAssessments = assessmentIds.slice(assessmentIds.indexOf(conceptId) + 1);
   const nextAssessment = remainingAssessments[0];
@@ -172,7 +172,7 @@ export default function ConceptQuizScreen({ navigation, route }: RootScreenProps
     catalog.concepts,
     assessmentIds,
     concept?.subjectIds ?? [],
-    (id) => isOnline || offline.isDownloaded(id),
+    canContinue,
   );
   const openConcept = (id: string, contextTopicId?: string) => {
     const target = getConcept(id);
@@ -184,6 +184,21 @@ export default function ConceptQuizScreen({ navigation, route }: RootScreenProps
       topicId: targetTopicId,
       lessonIds: [id],
       assessmentIds: [id],
+    });
+  };
+  const openRecommendedConcept = async (candidate: { conceptId: string; topicId?: string }) => {
+    const target = await catalog.loadConcept(candidate.conceptId);
+    const lesson = await offline.ensureLesson(candidate.conceptId);
+    if (!lesson?.some((item) => item.contentText.trim())) {
+      Alert.alert(
+        'Lesson unavailable',
+        'This concept does not currently have lesson content. Explore the Knowledge Map to choose another concept.',
+      );
+      return;
+    }
+    navigation.replace('ConceptLearning', {
+      conceptId: candidate.conceptId,
+      topicId: candidate.topicId ?? target?.topicIds[0],
     });
   };
 
@@ -306,10 +321,7 @@ export default function ConceptQuizScreen({ navigation, route }: RootScreenProps
               {continuationTarget ? (
                 <Pressable
                   style={styles.primaryButton}
-                  onPress={() => navigation.replace('ConceptLearning', {
-                    conceptId: continuationTarget.conceptId,
-                    topicId: 'topicId' in continuationTarget ? continuationTarget.topicId : undefined,
-                  })}
+                  onPress={() => void openRecommendedConcept(continuationTarget)}
                   accessibilityRole="button"
                 >
                   <Text style={styles.primaryText}>
