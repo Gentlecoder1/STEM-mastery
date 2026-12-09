@@ -15,13 +15,18 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ArrowLeftIcon, ArrowRightIcon } from '../components/icons';
 import { SearchIcon } from '../components/glyphs';
+import KnowledgeMapFocusGraph, { type BreadcrumbItem } from '../components/KnowledgeMapFocusGraph';
 import {
   fetchConceptKnowledgeMap,
   fetchKnowledgeMapRoot,
+  fetchTopicKnowledgeMap,
   searchKnowledgeMapConcepts,
 } from '../lib/catalogApi';
 import { ApiError } from '../lib/api';
+import { extractNeighborhood, type ProgressLookup } from '../lib/knowledgeMapLayout';
 import { loadKnowledgeMap, saveKnowledgeMap } from '../lib/offlineStore';
+import { useOffline } from '../offlineContext';
+import { useProgress } from '../progressContext';
 import type {
   ApiConceptSearchResult,
   KnowledgeMapNode,
@@ -33,10 +38,11 @@ import type { RootScreenProps } from '../navigation/types';
 
 const ROOT_CACHE_KEY = 'knowledge-map:root:v1';
 const ORBIT_PAGE_SIZE = 12;
-const ORBIT_NODE_WIDTH = 66;
+const ORBIT_NODE_WIDTH = 72;
 const ORBIT_NODE_HEIGHT = 48;
 
 type OrbitPosition = { node: KnowledgeMapNode; x: number; y: number };
+type TrailEntry = BreadcrumbItem & { topicId?: string };
 
 function shortLabel(value: string, limit: number): string {
   return value.length > limit ? `${value.slice(0, limit - 1)}…` : value;
@@ -55,8 +61,12 @@ function describeError(error: unknown): string {
   return 'The Knowledge Map could not be loaded. Please try again.';
 }
 
-function getConceptMapCacheKey(conceptId: string, topicId?: string): string {
-  return `knowledge-map:concept:${conceptId}:${topicId ?? ''}:depth:1`;
+function getConceptMapCacheKey(conceptId: string, topicId: string | undefined, depth: 1 | 2): string {
+  return `knowledge-map:concept:${conceptId}:${topicId ?? ''}:depth:${depth}`;
+}
+
+function getTopicMapCacheKey(topicId: string): string {
+  return `knowledge-map:topic:${topicId}:depth:1`;
 }
 
 function getOrbitPositions(nodes: KnowledgeMapNode[], size: number): OrbitPosition[] {
@@ -79,14 +89,6 @@ function getOrbitPositions(nodes: KnowledgeMapNode[], size: number): OrbitPositi
   });
 }
 
-function uniqueNodes(nodes: Array<KnowledgeMapNode | undefined>): KnowledgeMapNode[] {
-  const unique = new Map<string, KnowledgeMapNode>();
-  nodes.forEach((node) => {
-    if (node) unique.set(node.id, node);
-  });
-  return [...unique.values()];
-}
-
 export default function KnowledgeMapScreen({
   navigation,
   route,
@@ -95,13 +97,18 @@ export default function KnowledgeMapScreen({
   const { width: screenWidth } = useWindowDimensions();
   const { statusBarStyle } = useTheme();
   const styles = useThemedStyles(createStyles);
+  const { completedConcepts, placement } = useProgress();
+  const { getReading } = useOffline();
+
   const [rootMap, setRootMap] = useState<KnowledgeMapResponse | null>(null);
   const [conceptMap, setConceptMap] = useState<KnowledgeMapResponse | null>(null);
   const [activeConceptId, setActiveConceptId] = useState<string | null>(
     route.params?.conceptId ?? null,
   );
-  const [conceptTrail, setConceptTrail] = useState<string[]>([]);
+  const [conceptTrail, setConceptTrail] = useState<TrailEntry[]>([]);
+  const [depth, setDepth] = useState<1 | 2>(1);
   const [orbitPage, setOrbitPage] = useState(0);
+  const [mapZoom, setMapZoom] = useState<1 | 1.4 | 1.8>(1);
   const [rootLoading, setRootLoading] = useState(true);
   const [detailLoading, setDetailLoading] = useState(false);
   const [rootError, setRootError] = useState<string | null>(null);
@@ -113,7 +120,20 @@ export default function KnowledgeMapScreen({
   const rootRequest = useRef(0);
   const conceptRequest = useRef(0);
   const conceptCache = useRef(new Map<string, KnowledgeMapResponse>());
-  const mapSize = Math.max(250, Math.min(380, screenWidth - 64));
+
+  const baseMapSize = Math.max(250, Math.min(380, screenWidth - 64));
+  const zoomedMapSize = Math.round(baseMapSize * mapZoom);
+  const focusCanvasWidth = Math.max(288, Math.min(440, screenWidth - 60));
+
+  const completedSet = useMemo(() => new Set(completedConcepts), [completedConcepts]);
+  const progressLookup = useMemo<ProgressLookup>(
+    () => ({
+      completedIds: completedSet,
+      conceptMastery: placement.conceptMastery,
+      getReading,
+    }),
+    [completedSet, getReading, placement.conceptMastery],
+  );
 
   const loadRootMap = useCallback(async () => {
     const requestId = ++rootRequest.current;
@@ -142,12 +162,58 @@ export default function KnowledgeMapScreen({
     }
   }, []);
 
-  const loadConceptMap = useCallback(async (conceptId: string, topicId?: string) => {
+  const loadConceptMap = useCallback(
+    async (conceptId: string, topicId?: string, targetDepth: 1 | 2 = 1) => {
+      const requestId = ++conceptRequest.current;
+      const cacheKey = getConceptMapCacheKey(conceptId, topicId, targetDepth);
+      let cached = conceptCache.current.get(cacheKey) ?? null;
+      setDetailError(null);
+      if (cached) {
+        setConceptMap(cached);
+      }
+      setDetailLoading(!cached);
+
+      if (!cached) {
+        cached = await loadKnowledgeMap(cacheKey);
+        if (requestId !== conceptRequest.current) return;
+        if (cached) {
+          conceptCache.current.set(cacheKey, cached);
+          setConceptMap(cached);
+          setDetailLoading(false);
+        }
+      }
+
+      try {
+        const result = await fetchConceptKnowledgeMap(conceptId, {
+          topicId,
+          depth: targetDepth,
+          includeConnectedTopics: true,
+        });
+        if (requestId !== conceptRequest.current) return;
+        conceptCache.current.set(cacheKey, result);
+        setConceptMap(result);
+        setDetailError(null);
+        void saveKnowledgeMap(cacheKey, result);
+      } catch (cause) {
+        if (requestId === conceptRequest.current && !cached) {
+          setDetailError(describeError(cause));
+        }
+      } finally {
+        if (requestId === conceptRequest.current) setDetailLoading(false);
+      }
+    },
+    [],
+  );
+
+  const loadTopicMap = useCallback(async (topicId: string) => {
     const requestId = ++conceptRequest.current;
-    const cacheKey = getConceptMapCacheKey(conceptId, topicId);
+    const cacheKey = getTopicMapCacheKey(topicId);
     let cached = conceptCache.current.get(cacheKey) ?? null;
     setDetailError(null);
-    setConceptMap(cached);
+    if (cached) {
+      setConceptMap(cached);
+      if (cached.focusId) setActiveConceptId(cached.focusId);
+    }
     setDetailLoading(!cached);
 
     if (!cached) {
@@ -156,19 +222,20 @@ export default function KnowledgeMapScreen({
       if (cached) {
         conceptCache.current.set(cacheKey, cached);
         setConceptMap(cached);
+        if (cached.focusId) setActiveConceptId(cached.focusId);
         setDetailLoading(false);
       }
     }
 
     try {
-      const result = await fetchConceptKnowledgeMap(conceptId, {
-        topicId,
+      const result = await fetchTopicKnowledgeMap(topicId, {
         depth: 1,
         includeConnectedTopics: true,
       });
       if (requestId !== conceptRequest.current) return;
       conceptCache.current.set(cacheKey, result);
       setConceptMap(result);
+      if (result.focusId) setActiveConceptId(result.focusId);
       setDetailError(null);
       void saveKnowledgeMap(cacheKey, result);
     } catch (cause) {
@@ -186,11 +253,20 @@ export default function KnowledgeMapScreen({
 
   useEffect(() => {
     const conceptId = route.params?.conceptId;
-    if (!conceptId) return;
-    setActiveConceptId(conceptId);
-    setConceptTrail([]);
-    void loadConceptMap(conceptId, route.params?.topicId);
-  }, [loadConceptMap, route.params?.conceptId, route.params?.topicId]);
+    const topicId = route.params?.topicId;
+    if (conceptId) {
+      setActiveConceptId(conceptId);
+      setConceptTrail([]);
+      setDepth(1);
+      void loadConceptMap(conceptId, topicId, 1);
+      return;
+    }
+    if (topicId) {
+      setConceptTrail([]);
+      setDepth(1);
+      void loadTopicMap(topicId);
+    }
+  }, [loadConceptMap, loadTopicMap, route.params?.conceptId, route.params?.topicId]);
 
   useEffect(() => {
     const normalized = query.trim();
@@ -237,32 +313,18 @@ export default function KnowledgeMapScreen({
     (orbitPage + 1) * ORBIT_PAGE_SIZE,
   );
   const orbitPositions = useMemo(
-    () => getOrbitPositions(pageNodes, mapSize),
-    [mapSize, pageNodes],
+    () => getOrbitPositions(pageNodes, zoomedMapSize),
+    [pageNodes, zoomedMapSize],
   );
-  const activeConcept = conceptMap?.nodes.find((node) => node.id === activeConceptId);
-  const prerequisites = useMemo(() => {
-    if (!conceptMap || !activeConceptId) return [];
-    return uniqueNodes(
-      conceptMap.edges
-        .filter((edge) => edge.type === 'PREREQUISITE_OF' && edge.target === activeConceptId)
-        .map((edge) => conceptMap.nodes.find((node) => node.id === edge.source)),
-    );
-  }, [activeConceptId, conceptMap]);
-  const relatedConcepts = useMemo(() => {
-    if (!conceptMap || !activeConceptId) return [];
-    return uniqueNodes(
-      conceptMap.edges
-        .filter(
-          (edge) =>
-            edge.type === 'RELATED_TO'
-            && (edge.source === activeConceptId || edge.target === activeConceptId),
-        )
-        .map((edge) => conceptMap.nodes.find(
-          (node) => node.id === (edge.source === activeConceptId ? edge.target : edge.source),
-        )),
-    );
-  }, [activeConceptId, conceptMap]);
+
+  const neighborhood = useMemo(
+    () => extractNeighborhood(conceptMap, activeConceptId),
+    [activeConceptId, conceptMap],
+  );
+  const activeConcept = neighborhood.focus;
+  const prerequisites = neighborhood.prereqHop1;
+  const unlocks = neighborhood.unlockHop1;
+  const relatedConcepts = neighborhood.related;
 
   useEffect(() => {
     if (orbitPage >= pageCount) setOrbitPage(Math.max(0, pageCount - 1));
@@ -270,29 +332,54 @@ export default function KnowledgeMapScreen({
 
   const openConcept = (conceptId: string, topicId?: string) => {
     if (activeConceptId && activeConceptId !== conceptId) {
-      setConceptTrail((trail) => [...trail, activeConceptId]);
+      setConceptTrail((trail) => [
+        ...trail,
+        {
+          id: activeConceptId,
+          name: activeConcept?.name ?? activeConceptId,
+          topicId: conceptMap?.topicId ?? undefined,
+        },
+      ]);
     }
     setActiveConceptId(conceptId);
     setQuery('');
     setSearchResults([]);
     setSearchError(false);
-    void loadConceptMap(conceptId, topicId);
+    void loadConceptMap(conceptId, topicId, depth);
+  };
+
+  const resetToRootMap = () => {
+    setActiveConceptId(null);
+    setConceptMap(null);
+    setConceptTrail([]);
+    setDetailError(null);
+  };
+
+  const selectBreadcrumb = (index: number) => {
+    const target = conceptTrail[index];
+    if (!target) return;
+    setConceptTrail((trail) => trail.slice(0, index));
+    setActiveConceptId(target.id);
+    void loadConceptMap(target.id, target.topicId, depth);
   };
 
   const goBack = () => {
-    const previousConceptId = conceptTrail[conceptTrail.length - 1];
-    if (previousConceptId) {
+    const previous = conceptTrail[conceptTrail.length - 1];
+    if (previous) {
       setConceptTrail((trail) => trail.slice(0, -1));
-      setActiveConceptId(previousConceptId);
-      const cachedMap = [...conceptCache.current.entries()].find(([key]) =>
-        key.startsWith(`knowledge-map:concept:${previousConceptId}:`),
-      )?.[1];
-      void loadConceptMap(previousConceptId, cachedMap?.topicId ?? undefined);
+      setActiveConceptId(previous.id);
+      void loadConceptMap(previous.id, previous.topicId, depth);
       return;
     }
-    setActiveConceptId(null);
-    setConceptMap(null);
-    setDetailError(null);
+    resetToRootMap();
+  };
+
+  const handleChangeDepth = (nextDepth: 1 | 2) => {
+    setDepth(nextDepth);
+    if (activeConceptId) {
+      const selectedTopic = conceptMap?.topicId ?? route.params?.topicId;
+      void loadConceptMap(activeConceptId, selectedTopic ?? undefined, nextDepth);
+    }
   };
 
   const selectSearchResult = (result: ApiConceptSearchResult) => {
@@ -302,7 +389,9 @@ export default function KnowledgeMapScreen({
   const retry = () => {
     if (activeConceptId) {
       const selectedTopic = conceptMap?.topicId ?? route.params?.topicId;
-      void loadConceptMap(activeConceptId, selectedTopic ?? undefined);
+      void loadConceptMap(activeConceptId, selectedTopic ?? undefined, depth);
+    } else if (route.params?.topicId) {
+      void loadTopicMap(route.params.topicId);
     } else {
       void loadRootMap();
     }
@@ -344,8 +433,10 @@ export default function KnowledgeMapScreen({
             <ArrowLeftIcon size={21} color={colors.ink} />
           </Pressable>
           <View style={styles.headerCopy}>
-            <Text style={styles.eyebrow}>STEM · KNOWLEDGE ORBIT</Text>
-            <Text style={styles.headerTitle}>{activeConceptId ? 'Concept pathway' : 'Knowledge Map'}</Text>
+            <Text style={styles.eyebrow}>STEM · FOCUS &amp; CONTEXT</Text>
+            <Text style={styles.headerTitle}>
+              {activeConceptId ? 'Concept neighborhood' : 'Knowledge Map'}
+            </Text>
           </View>
         </View>
 
@@ -391,7 +482,7 @@ export default function KnowledgeMapScreen({
             <View style={styles.intro}>
               <Text style={styles.introTitle}>One universe.{'\n'}Endless ways to learn.</Text>
               <Text style={styles.introText}>
-                Start anywhere. Every concept connects to a bigger STEM picture.
+                Start anywhere. Tap a node to focus its prerequisites, related ideas, and unlocks.
               </Text>
             </View>
 
@@ -416,95 +507,135 @@ export default function KnowledgeMapScreen({
                 <View style={styles.orbitCard}>
                   <View style={styles.orbitCardHeader}>
                     <View>
-                      <Text style={styles.orbitEyebrow}>YOUR LEARNING UNIVERSE</Text>
+                      <Text style={styles.orbitEyebrow}>MAP OVERVIEW</Text>
                       <Text style={styles.orbitTitle}>Explore the constellation</Text>
                     </View>
-                    <View style={styles.conceptCount}>
-                      <Text style={styles.conceptCountValue}>{conceptNodes.length}</Text>
-                      <Text style={styles.conceptCountLabel}>nodes</Text>
+                    <View style={styles.zoomBar}>
+                      {([1, 1.4, 1.8] as const).map((zoomLevel) => {
+                        const selected = mapZoom === zoomLevel;
+                        return (
+                          <Pressable
+                            key={zoomLevel}
+                            style={[styles.zoomPill, selected && styles.zoomPillActive]}
+                            onPress={() => setMapZoom(zoomLevel)}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Set map zoom to ${zoomLevel}x`}
+                          >
+                            <Text style={[styles.zoomText, selected && styles.zoomTextActive]}>
+                              {zoomLevel === 1 ? '1×' : `${zoomLevel}×`}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
                     </View>
                   </View>
 
-                  <View style={[styles.constellation, { width: mapSize, height: mapSize }]}>
-                    <Svg width={mapSize} height={mapSize} style={StyleSheet.absoluteFill}>
-                      <Circle
-                        cx={mapSize / 2}
-                        cy={mapSize / 2}
-                        r={mapSize * 0.235}
-                        fill="none"
-                        stroke="rgba(255,255,255,0.12)"
-                        strokeWidth={1}
-                      />
-                      <Circle
-                        cx={mapSize / 2}
-                        cy={mapSize / 2}
-                        r={mapSize * 0.385}
-                        fill="none"
-                        stroke="rgba(255,255,255,0.09)"
-                        strokeWidth={1}
-                        strokeDasharray="3 7"
-                      />
-                      {orbitPositions.map(({ node, x, y }) => (
-                        <Line
-                          key={`spoke:${node.id}`}
-                          x1={mapSize / 2}
-                          y1={mapSize / 2}
-                          x2={x}
-                          y2={y}
-                          stroke="rgba(255,255,255,0.26)"
+                  <ScrollView
+                    horizontal
+                    nestedScrollEnabled
+                    showsHorizontalScrollIndicator={mapZoom > 1}
+                    style={{ maxWidth: baseMapSize }}
+                    contentContainerStyle={styles.constellationScroll}
+                  >
+                    <View style={[styles.constellation, { width: zoomedMapSize, height: zoomedMapSize }]}>
+                      <Svg width={zoomedMapSize} height={zoomedMapSize} style={StyleSheet.absoluteFill}>
+                        <Circle
+                          cx={zoomedMapSize / 2}
+                          cy={zoomedMapSize / 2}
+                          r={zoomedMapSize * 0.235}
+                          fill="none"
+                          stroke="rgba(255,255,255,0.12)"
                           strokeWidth={1}
                         />
-                      ))}
-                      {[
-                        [0.18, 0.27],
-                        [0.78, 0.18],
-                        [0.86, 0.72],
-                        [0.24, 0.81],
-                        [0.55, 0.09],
-                        [0.12, 0.62],
-                        [0.67, 0.9],
-                      ].map(([x, y], index) => (
                         <Circle
-                          key={`star:${index}`}
-                          cx={mapSize * x}
-                          cy={mapSize * y}
-                          r={index % 2 === 0 ? 1.8 : 1.2}
-                          fill="rgba(255,255,255,0.62)"
+                          cx={zoomedMapSize / 2}
+                          cy={zoomedMapSize / 2}
+                          r={zoomedMapSize * 0.385}
+                          fill="none"
+                          stroke="rgba(255,255,255,0.09)"
+                          strokeWidth={1}
+                          strokeDasharray="3 7"
                         />
-                      ))}
-                    </Svg>
+                        {orbitPositions.map(({ node, x, y }) => (
+                          <Line
+                            key={`spoke:${node.id}`}
+                            x1={zoomedMapSize / 2}
+                            y1={zoomedMapSize / 2}
+                            x2={x}
+                            y2={y}
+                            stroke="rgba(255,255,255,0.26)"
+                            strokeWidth={1}
+                          />
+                        ))}
+                        {[
+                          [0.18, 0.27],
+                          [0.78, 0.18],
+                          [0.86, 0.72],
+                          [0.24, 0.81],
+                          [0.55, 0.09],
+                          [0.12, 0.62],
+                          [0.67, 0.9],
+                        ].map(([x, y], index) => (
+                          <Circle
+                            key={`star:${index}`}
+                            cx={zoomedMapSize * x}
+                            cy={zoomedMapSize * y}
+                            r={index % 2 === 0 ? 1.8 : 1.2}
+                            fill="rgba(255,255,255,0.62)"
+                          />
+                        ))}
+                      </Svg>
 
-                    <Pressable
-                      style={[
-                        styles.stemHub,
-                        { left: mapSize / 2 - 39, top: mapSize / 2 - 39 },
-                      ]}
-                      onPress={() => setOrbitPage(0)}
-                      accessibilityRole="button"
-                      accessibilityLabel="STEM learning hub"
-                    >
-                      <Text style={styles.stemHubTitle}>STEM</Text>
-                      <Text style={styles.stemHubSubtitle}>the big picture</Text>
-                    </Pressable>
-
-                    {orbitPositions.map(({ node, x, y }, index) => (
                       <Pressable
-                        key={node.id}
                         style={[
-                          styles.orbitNode,
-                          { left: x - ORBIT_NODE_WIDTH / 2, top: y - ORBIT_NODE_HEIGHT / 2 },
+                          styles.stemHub,
+                          { left: zoomedMapSize / 2 - 39, top: zoomedMapSize / 2 - 39 },
                         ]}
-                        onPress={() => openConcept(node.id, node.topicIds[0])}
+                        onPress={() => setOrbitPage(0)}
                         accessibilityRole="button"
-                        accessibilityLabel={`Open ${node.name}`}
+                        accessibilityLabel="STEM learning hub"
                       >
-                        <View style={[styles.nodeSpark, index % 3 === 1 && styles.nodeSparkAlt]} />
-                        <Text numberOfLines={2} style={styles.orbitNodeText}>
-                          {shortLabel(node.name, 10)}
-                        </Text>
+                        <Text style={styles.stemHubTitle}>STEM</Text>
+                        <Text style={styles.stemHubSubtitle}>{conceptNodes.length} nodes</Text>
                       </Pressable>
-                    ))}
-                  </View>
+
+                      {orbitPositions.map(({ node, x, y }) => {
+                        const isDone =
+                          completedSet.has(node.id)
+                          || (placement.conceptMastery[node.id] ?? 0) >= 60;
+                        const reading = getReading(node.id);
+                        const isActive = !isDone && (reading.progressPercent > 0 || reading.lessonCompleted);
+                        const nodeWidth = mapZoom > 1.2 ? 88 : ORBIT_NODE_WIDTH;
+                        return (
+                          <Pressable
+                            key={node.id}
+                            style={[
+                              styles.orbitNode,
+                              {
+                                width: nodeWidth,
+                                left: x - nodeWidth / 2,
+                                top: y - ORBIT_NODE_HEIGHT / 2,
+                              },
+                            ]}
+                            onPress={() => openConcept(node.id, node.topicIds[0])}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Open ${node.name}`}
+                          >
+                            <View
+                              style={[
+                                styles.nodeSpark,
+                                isDone && styles.nodeSparkMastered,
+                                isActive && styles.nodeSparkAlt,
+                              ]}
+                            />
+                            <Text numberOfLines={2} style={styles.orbitNodeText}>
+                              {shortLabel(node.name, mapZoom > 1.2 ? 18 : 10)}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  </ScrollView>
 
                   <View style={styles.orbitPager}>
                     <Pressable
@@ -517,7 +648,7 @@ export default function KnowledgeMapScreen({
                     </Pressable>
                     <View style={styles.pagerCopy}>
                       <Text style={styles.pagerTitle}>Orbit {orbitPage + 1} of {pageCount}</Text>
-                      <Text style={styles.pagerSubtitle}>Choose an orbit or explore a node below</Text>
+                      <Text style={styles.pagerSubtitle}>Pinch/zoom or pick a concept below</Text>
                     </View>
                     <Pressable
                       style={[styles.pagerButton, orbitPage >= pageCount - 1 && styles.pagerButtonDisabled]}
@@ -605,11 +736,33 @@ export default function KnowledgeMapScreen({
 
             {conceptMap ? (
               <>
+                <KnowledgeMapFocusGraph
+                  conceptMap={conceptMap}
+                  activeConceptId={activeConceptId}
+                  canvasWidth={focusCanvasWidth}
+                  depth={depth}
+                  breadcrumbs={conceptTrail}
+                  progressLookup={progressLookup}
+                  detailLoading={detailLoading}
+                  onChangeDepth={handleChangeDepth}
+                  onSelectBreadcrumb={selectBreadcrumb}
+                  onSelectRootMap={resetToRootMap}
+                  onFocusConcept={(node) => openConcept(node.id, node.topicIds[0])}
+                  onOpenLesson={learnConcept}
+                />
+
+                {detailStatusMessage ? (
+                  <View style={styles.mappingNotice}>
+                    <View style={styles.noticeDot} />
+                    <Text style={styles.mappingNoticeText}>{detailStatusMessage}</Text>
+                  </View>
+                ) : null}
+
                 <View style={styles.focusHero}>
                   <View style={styles.focusHeroTop}>
                     <View style={styles.focusBadge}>
                       <View style={styles.focusBadgeDot} />
-                      <Text style={styles.focusBadgeText}>CONCEPT NODE</Text>
+                      <Text style={styles.focusBadgeText}>CONCEPT SUMMARY</Text>
                     </View>
                     {activeConcept?.hasAssessment ? (
                       <Text style={styles.assessmentBadge}>PRACTICE READY</Text>
@@ -618,7 +771,7 @@ export default function KnowledgeMapScreen({
                   <Text style={styles.focusTitle}>{activeConcept?.name ?? activeConceptId}</Text>
                   <Text style={styles.focusDescription}>
                     {activeConcept?.contentPreview?.trim()
-                      || 'A connected idea in the STEM universe. Choose your next step or explore what it builds on.'}
+                      || 'A connected idea in the STEM universe. Tap any neighbor above to navigate, or continue learning below.'}
                   </Text>
                   <View style={styles.focusStats}>
                     <View style={styles.focusStat}>
@@ -632,91 +785,10 @@ export default function KnowledgeMapScreen({
                     </View>
                     <View style={styles.focusStatDivider} />
                     <View style={styles.focusStat}>
-                      <Text style={styles.focusStatValue}>{activeConcept?.hasLesson ? 'Ready' : 'Open'}</Text>
-                      <Text style={styles.focusStatLabel}>learning</Text>
+                      <Text style={styles.focusStatValue}>{unlocks.length}</Text>
+                      <Text style={styles.focusStatLabel}>unlocks</Text>
                     </View>
                   </View>
-                </View>
-
-                {detailStatusMessage ? (
-                  <View style={styles.mappingNotice}>
-                    <View style={styles.noticeDot} />
-                    <Text style={styles.mappingNoticeText}>{detailStatusMessage}</Text>
-                  </View>
-                ) : null}
-
-                <View style={styles.relationSection}>
-                  <View style={styles.sectionHeading}>
-                    <View style={styles.relationIconPrerequisite}>
-                      <Text style={styles.relationIconText}>1</Text>
-                    </View>
-                    <View style={styles.relationHeadingCopy}>
-                      <Text style={styles.sectionEyebrow}>BUILD YOUR FOUNDATION</Text>
-                      <Text style={styles.sectionTitle}>Prerequisites</Text>
-                    </View>
-                    <Text style={styles.relationCount}>{prerequisites.length}</Text>
-                  </View>
-                  {prerequisites.length ? (
-                    <View style={styles.relationList}>
-                      {prerequisites.map((node) => (
-                        <RelationCard
-                          key={node.id}
-                          node={node}
-                          label={node.type === 'concept' ? 'LEARN THIS FIRST' : 'FOUNDATION CONCEPT'}
-                          onPress={
-                            node.type === 'concept'
-                              ? () => learnConcept(node.id, activeConceptId)
-                              : undefined
-                          }
-                        />
-                      ))}
-                    </View>
-                  ) : (
-                    <View style={styles.emptyRelation}>
-                      <Text style={styles.emptyRelationTitle}>Start wherever you are</Text>
-                      <Text style={styles.emptyRelationText}>
-                        {conceptMap.mappingStatus === 'ready'
-                          ? 'No prerequisite has been mapped for this concept.'
-                          : 'Prerequisite links are still being verified. You can continue learning now.'}
-                      </Text>
-                    </View>
-                  )}
-                </View>
-
-                <View style={styles.relationSection}>
-                  <View style={styles.sectionHeading}>
-                    <View style={styles.relationIconRelated}>
-                      <Text style={styles.relationIconText}>↗</Text>
-                    </View>
-                    <View style={styles.relationHeadingCopy}>
-                      <Text style={styles.sectionEyebrow}>FOLLOW A CONNECTION</Text>
-                      <Text style={styles.sectionTitle}>Related concepts</Text>
-                    </View>
-                    <Text style={styles.relationCount}>{relatedConcepts.length}</Text>
-                  </View>
-                  {relatedConcepts.length ? (
-                    <View style={styles.relationList}>
-                      {relatedConcepts.map((node) => (
-                        <RelationCard
-                          key={node.id}
-                          node={node}
-                          label="RELATED IDEA"
-                          onPress={
-                            node.type === 'concept'
-                              ? () => openConcept(node.id, node.topicIds[0])
-                              : undefined
-                          }
-                        />
-                      ))}
-                    </View>
-                  ) : (
-                    <View style={styles.emptyRelation}>
-                      <Text style={styles.emptyRelationTitle}>More links are on the way</Text>
-                      <Text style={styles.emptyRelationText}>
-                        Related ideas will appear here as the concept network is verified.
-                      </Text>
-                    </View>
-                  )}
                 </View>
 
                 {activeConcept?.hasAssessment ? (
@@ -759,54 +831,6 @@ export default function KnowledgeMapScreen({
   );
 }
 
-function RelationCard({
-  node,
-  label,
-  onPress,
-}: {
-  node: KnowledgeMapNode;
-  label: string;
-  onPress?: () => void;
-}) {
-  const styles = useThemedStyles(createStyles);
-  const cardContent = (
-    <>
-      <View style={styles.relationCardMarker} />
-      <View style={styles.relationCardCopy}>
-        <Text style={styles.relationCardLabel}>{label}</Text>
-        <Text style={styles.relationCardTitle}>{node.name}</Text>
-        <Text style={styles.relationCardMeta}>
-          {node.type === 'ontology_only'
-            ? 'Not yet available as an app lesson'
-            : node.hasLesson
-              ? 'Lesson available'
-              : 'Concept in your STEM network'}
-        </Text>
-      </View>
-      {onPress ? (
-        <View style={styles.relationCardAction}>
-          <Text style={styles.relationCardActionText}>
-            {label === 'LEARN THIS FIRST' ? 'Start' : 'Open'}
-          </Text>
-          <ArrowRightIcon size={15} color={colors.primary} />
-        </View>
-      ) : null}
-    </>
-  );
-
-  if (!onPress) return <View style={styles.relationCard}>{cardContent}</View>;
-  return (
-    <Pressable
-      style={styles.relationCard}
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={`${label.toLowerCase()}: ${node.name}`}
-    >
-      {cardContent}
-    </Pressable>
-  );
-}
-
 const createStyles = () => StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.canvas },
   scrollContent: { flexGrow: 1, paddingHorizontal: 18 },
@@ -841,16 +865,19 @@ const createStyles = () => StyleSheet.create({
   },
   orbitCardHeader: {
     width: '100%', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    marginBottom: 6, paddingHorizontal: 3,
+    marginBottom: 6, paddingHorizontal: 3, gap: 8,
   },
   orbitEyebrow: { fontFamily: fonts.bold, fontSize: 8, letterSpacing: 1, color: colors.onPrimaryMuted },
   orbitTitle: { marginTop: 4, fontFamily: fonts.bold, fontSize: 15, color: colors.onPrimary },
-  conceptCount: {
-    width: 42, height: 42, alignItems: 'center', justifyContent: 'center',
-    borderRadius: 14, borderWidth: 1, borderColor: 'rgba(255,255,255,0.18)', backgroundColor: 'rgba(255,255,255,0.08)',
+  zoomBar: { flexDirection: 'row', gap: 4 },
+  zoomPill: {
+    minWidth: 32, height: 28, paddingHorizontal: 7, borderRadius: 10, alignItems: 'center', justifyContent: 'center',
+    borderWidth: 1, borderColor: 'rgba(255,255,255,0.2)', backgroundColor: 'rgba(255,255,255,0.08)',
   },
-  conceptCountValue: { fontFamily: fonts.extrabold, fontSize: 15, lineHeight: 17, color: colors.onPrimary },
-  conceptCountLabel: { fontFamily: fonts.medium, fontSize: 8, color: colors.onPrimaryMuted },
+  zoomPillActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+  zoomText: { fontFamily: fonts.bold, fontSize: 10, color: colors.onPrimaryMuted },
+  zoomTextActive: { color: colors.onPrimary },
+  constellationScroll: { alignItems: 'center', justifyContent: 'center' },
   constellation: { position: 'relative', alignSelf: 'center' },
   stemHub: {
     position: 'absolute', width: 78, height: 78, alignItems: 'center', justifyContent: 'center',
@@ -867,6 +894,7 @@ const createStyles = () => StyleSheet.create({
   },
   nodeSpark: { width: 5, height: 5, position: 'absolute', top: 6, right: 7, borderRadius: 3, backgroundColor: colors.primary },
   nodeSparkAlt: { backgroundColor: colors.teal },
+  nodeSparkMastered: { backgroundColor: colors.success },
   orbitNodeText: { width: '100%', textAlign: 'center', fontFamily: fonts.semibold, fontSize: 8.5, lineHeight: 10, color: colors.ink },
   orbitPager: { width: '100%', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 },
   pagerButton: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: colors.primary },
@@ -878,7 +906,7 @@ const createStyles = () => StyleSheet.create({
   pageDot: { width: 5, height: 5, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.3)' },
   pageDotActive: { width: 16, backgroundColor: colors.onPrimary },
   mappingNotice: {
-    flexDirection: 'row', alignItems: 'flex-start', gap: 8, marginTop: 12, padding: 12,
+    flexDirection: 'row', alignItems: 'flex-start', gap: 8, marginTop: 4, padding: 12,
     borderRadius: 14, backgroundColor: colors.yellowSoft,
   },
   noticeDot: { width: 7, height: 7, marginTop: 4, borderRadius: 4, backgroundColor: colors.orange },
@@ -907,9 +935,9 @@ const createStyles = () => StyleSheet.create({
   retryText: { fontFamily: fonts.semibold, fontSize: 12, color: colors.onPrimary },
   loadingState: { minHeight: 160, alignItems: 'center', justifyContent: 'center', gap: 10 },
   loadingText: { fontFamily: fonts.medium, fontSize: 11, color: colors.slate },
-  detailContent: { gap: 18 },
+  detailContent: { gap: 14 },
   focusHero: {
-    padding: 19, borderRadius: 24, backgroundColor: colors.inkDeep, ...shadow.frame,
+    padding: 18, borderRadius: 22, backgroundColor: colors.inkDeep, ...shadow.frame,
   },
   focusHeroTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   focusBadge: { flexDirection: 'row', alignItems: 'center', gap: 6 },
@@ -919,35 +947,13 @@ const createStyles = () => StyleSheet.create({
     paddingHorizontal: 8, paddingVertical: 5, borderRadius: 8, overflow: 'hidden',
     backgroundColor: 'rgba(20,196,174,0.17)', fontFamily: fonts.bold, fontSize: 7, color: colors.teal,
   },
-  focusTitle: { marginTop: 15, fontFamily: fonts.extrabold, fontSize: 24, lineHeight: 29, color: colors.onPrimary, letterSpacing: -0.35 },
-  focusDescription: { marginTop: 8, fontFamily: fonts.regular, fontSize: 11, lineHeight: 17, color: colors.onPrimaryMuted },
-  focusStats: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 18, paddingTop: 14, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.15)' },
+  focusTitle: { marginTop: 12, fontFamily: fonts.extrabold, fontSize: 20, lineHeight: 25, color: colors.onPrimary, letterSpacing: -0.3 },
+  focusDescription: { marginTop: 6, fontFamily: fonts.regular, fontSize: 11, lineHeight: 17, color: colors.onPrimaryMuted },
+  focusStats: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 14, paddingTop: 12, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.15)' },
   focusStat: { flex: 1, alignItems: 'center', gap: 3 },
   focusStatValue: { fontFamily: fonts.bold, fontSize: 13, color: colors.onPrimary },
   focusStatLabel: { fontFamily: fonts.medium, fontSize: 8, color: colors.onPrimaryMuted },
   focusStatDivider: { width: 1, height: 26, backgroundColor: 'rgba(255,255,255,0.15)' },
-  relationSection: { gap: 10 },
-  sectionHeading: { flexDirection: 'row', alignItems: 'center', gap: 9 },
-  relationIconPrerequisite: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: colors.primarySoft },
-  relationIconRelated: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: colors.greenSoft },
-  relationIconText: { fontFamily: fonts.bold, fontSize: 13, color: colors.primary },
-  relationHeadingCopy: { flex: 1 },
-  relationCount: { fontFamily: fonts.bold, fontSize: 12, color: colors.slate },
-  relationList: { gap: 8 },
-  relationCard: {
-    minHeight: 74, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12,
-    paddingVertical: 11, borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface,
-  },
-  relationCardMarker: { width: 6, height: 34, borderRadius: 3, backgroundColor: colors.primary },
-  relationCardCopy: { flex: 1, gap: 3 },
-  relationCardLabel: { fontFamily: fonts.bold, fontSize: 7, letterSpacing: 0.65, color: colors.primary },
-  relationCardTitle: { fontFamily: fonts.semibold, fontSize: 12, lineHeight: 16, color: colors.ink },
-  relationCardMeta: { fontFamily: fonts.regular, fontSize: 9, color: colors.slate },
-  relationCardAction: { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  relationCardActionText: { fontFamily: fonts.semibold, fontSize: 9, color: colors.primary },
-  emptyRelation: { padding: 14, borderRadius: 16, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
-  emptyRelationTitle: { fontFamily: fonts.semibold, fontSize: 11, color: colors.ink },
-  emptyRelationText: { marginTop: 4, fontFamily: fonts.regular, fontSize: 10, lineHeight: 15, color: colors.slate },
   practiceLink: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 14, borderRadius: 15, backgroundColor: colors.primarySoft },
   practiceLinkText: { fontFamily: fonts.semibold, fontSize: 11, color: colors.primary },
   stickyActions: {
