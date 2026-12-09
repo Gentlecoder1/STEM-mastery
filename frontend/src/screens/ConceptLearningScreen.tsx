@@ -1,3 +1,5 @@
+import { useConnectivity } from '../connectivityContext';
+import { studyBatch } from '../lib/learningPath';
 import { useEffect, useMemo } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
@@ -108,11 +110,18 @@ export default function ConceptLearningScreen({
   const insets = useSafeAreaInsets();
   const styles = useThemedStyles(createStyles);
   const { statusBarStyle } = useTheme();
-  const { recordLastConcept } = useProgress();
-  const { getConcept, loadConcept } = useCatalog();
+  const { recordLastConcept, isConceptCompleted } = useProgress();
+  const catalog = useCatalog();
+  const { getConcept, loadConcept } = catalog;
+  const { isOnline } = useConnectivity();
   const offline = useOffline();
   const { conceptId, returnToConceptId } = route.params;
   const concept = getConcept(conceptId);
+  const topicId = route.params.topicId ?? concept?.topicIds[0];
+  const lessonIds = route.params.lessonIds ?? (returnToConceptId ? [conceptId] : studyBatch(
+    catalog, conceptId, topicId, (id) => !isConceptCompleted(id) && (isOnline || offline.isDownloaded(id)),
+  ));
+  const nextLesson = lessonIds[lessonIds.indexOf(conceptId) + 1];
   const cachedContent = offline.getLessonContent(conceptId);
   useEffect(() => {
     void loadConcept(conceptId);
@@ -126,6 +135,27 @@ export default function ConceptLearningScreen({
       (cachedContent ?? []).filter((item) => item.contentType !== 'QUESTION'),
     [cachedContent],
   );
+  const hasContent = lessonItems.length > 0;
+
+  const continueStudy = () => {
+    if (hasContent) offline.markLessonComplete(conceptId);
+    if (nextLesson) {
+      navigation.replace('ConceptLearning', {
+        ...route.params, conceptId: nextLesson, topicId, lessonIds,
+      });
+      return;
+    }
+    if (topicId && route.params.assessTopic) {
+      const topicTitle = catalog.topics.find((topic) => topic.id === topicId)?.name ?? 'Topic';
+      navigation.replace('TopicQuiz', { topicId, topicTitle, studiedIds: lessonIds, returnToConceptId });
+      return;
+    }
+    const assessmentIds = route.params.assessmentIds ?? lessonIds;
+    navigation.replace('ConceptQuiz', {
+      conceptId: assessmentIds[0] ?? conceptId, returnToConceptId, topicId, assessmentIds,
+    });
+  };
+
   if (!concept && !cachedContent) {
     return (
       <View style={[styles.root, styles.missing]}>
@@ -140,6 +170,9 @@ export default function ConceptLearningScreen({
         <Text style={styles.missingText}>
           This lesson has not been loaded yet. Connect to the internet to open it.
         </Text>
+        <Pressable onPress={nextLesson ? continueStudy : () => navigation.goBack()}>
+          <Text style={styles.secondaryText}>{nextLesson ? 'Open next lesson' : 'Go back'}</Text>
+        </Pressable>
       </View>
     );
   }
@@ -150,7 +183,7 @@ export default function ConceptLearningScreen({
       <View style={[styles.header, { paddingTop: insets.top + 4 }]}>
         <Pressable
           style={styles.closeButton}
-          onPress={() => navigation.pop(2)}
+          onPress={() => navigation.goBack()}
           accessibilityRole="button"
           accessibilityLabel="Close lesson"
         >
@@ -163,7 +196,7 @@ export default function ConceptLearningScreen({
           </Text>
         </View>
         <Text style={styles.headerCounter}>
-          {lessonItems.length} {lessonItems.length === 1 ? 'section' : 'sections'}
+          Concept {lessonIds.indexOf(conceptId) + 1} of {lessonIds.length}
         </Text>
       </View>
 
@@ -189,13 +222,10 @@ export default function ConceptLearningScreen({
         </Pressable>
         <Pressable
           style={styles.primaryButton}
-          onPress={() => {
-            offline.markLessonComplete(conceptId);
-            navigation.navigate('ConceptQuiz', { conceptId, returnToConceptId });
-          }}
+          onPress={continueStudy}
           accessibilityRole="button"
         >
-          <Text style={styles.primaryText}>Finish lesson</Text>
+          <Text style={styles.primaryText}>{nextLesson ? 'Next lesson' : 'Start assessment'}</Text>
           <ArrowRightIcon size={18} color={colors.onPrimary} />
         </Pressable>
       </View>

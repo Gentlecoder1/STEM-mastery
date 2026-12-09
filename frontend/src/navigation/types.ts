@@ -1,6 +1,13 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { SubjectId } from '../theme';
 
+export type ConceptAssessmentScore = {
+  conceptId: string;
+  correct: number;
+  total: number;
+  scorePct: number;
+};
+
 export type RootStackParamList = {
   Splash: undefined;
   SignUp: undefined;
@@ -14,9 +21,9 @@ export type RootStackParamList = {
   SubjectDashboard: { subjectId: SubjectId };
   TopicOverview: { topicId?: string } | undefined;
   ConceptDetails: { conceptId: string; contextTopicId?: string; returnToConceptId?: string };
-  ConceptLearning: { conceptId: string; startAt?: number; returnToConceptId?: string };
-  ConceptQuiz: { conceptId: string; returnToConceptId?: string };
-  TopicQuiz: { topicId: string; topicTitle: string };
+  ConceptLearning: { conceptId: string; startAt?: number; returnToConceptId?: string; topicId?: string; lessonIds?: string[]; assessTopic?: boolean; assessmentIds?: string[] };
+  ConceptQuiz: { conceptId: string; returnToConceptId?: string; topicId?: string; assessmentIds?: string[]; assessmentResults?: ConceptAssessmentScore[] };
+  TopicQuiz: { topicId: string; topicTitle: string; studiedIds?: string[]; returnToConceptId?: string };
   Progress: undefined;
   TopicProgress: undefined;
   Challenge: undefined;

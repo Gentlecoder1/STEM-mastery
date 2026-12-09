@@ -51,6 +51,7 @@ MATCH (:Topic {id: $topic_id})-[r:HAS_CONCEPT]->(c:Concept)
 OPTIONAL MATCH (p:Concept)-[:PREREQUISITE_OF]->(c)
 RETURN c.id AS id, coalesce(c.name, c.prefLabel, c.id) AS name,
        c.prefLabel AS prefLabel, c.iri AS iri, r.order AS order,
+       EXISTS { MATCH (c)-[:HAS_CONTENT]->(:LearningContent) } AS hasLesson,
        collect(DISTINCT CASE
            WHEN p IS NOT NULL
            THEN {id: p.id, name: coalesce(p.name, p.prefLabel, p.id)}
@@ -144,7 +145,9 @@ RETURN c.id AS conceptId, q.id AS id, q.questionType AS type,
        q.question AS prompt, q.optionA AS optionA,
        q.optionB AS optionB, q.optionC AS optionC, q.optionD AS optionD,
        q.correctOption AS correctOption, q.correctAnswer AS correctAnswer,
-       q.modelAnswer AS modelAnswer, q.reviewStatus AS reviewStatus
+       q.modelAnswer AS modelAnswer, q.referenceAnswer AS referenceAnswer,
+       q.expectedNumericAnswer AS expectedNumericAnswer,
+       q.reviewStatus AS reviewStatus
 """
 
 _TOPIC_QUESTION_ANSWERS = """
@@ -165,7 +168,9 @@ RETURN t.id AS topicId,
            optionD: q.optionD,
            correctOption: q.correctOption,
            correctAnswer: q.correctAnswer,
-           modelAnswer: q.modelAnswer
+           modelAnswer: q.modelAnswer,
+           referenceAnswer: q.referenceAnswer,
+           expectedNumericAnswer: q.expectedNumericAnswer
        } END) AS questions
 """
 
@@ -179,7 +184,8 @@ RETURN c.id AS conceptId, head(collect(DISTINCT s.id)) AS subjectId,
        q.optionA AS optionA, q.optionB AS optionB,
        q.optionC AS optionC, q.optionD AS optionD,
        q.correctOption AS correctOption, q.correctAnswer AS correctAnswer,
-       q.modelAnswer AS modelAnswer
+       q.modelAnswer AS modelAnswer, q.referenceAnswer AS referenceAnswer,
+       q.expectedNumericAnswer AS expectedNumericAnswer
 LIMIT 1
 """
 
@@ -493,7 +499,7 @@ def _question_answer(row: dict[str, Any]) -> dict[str, Any]:
         "options": options,
         "correctOption": row.get("correctOption"),
         "correctAnswer": row.get("correctAnswer"),
-        "referenceAnswer": row.get("modelAnswer", row.get("referenceAnswer")),
+        "referenceAnswer": row.get("modelAnswer") or row.get("referenceAnswer"),
         "expectedNumericAnswer": row.get("expectedNumericAnswer"),
         "conceptId": row.get("conceptId"),
         "subjectId": row.get("subjectId"),

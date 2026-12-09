@@ -211,7 +211,28 @@ def test_assessment_queries_use_current_batch_and_relationship() -> None:
     assert "(t)-[r:HAS_CONCEPT]->(c:Concept)" in _TOPIC_QUESTIONS
     assert "[:ASSESSED_BY]->(q:AssessmentItem {batch: 'ASSESSMENT_V2'})" in _TOPIC_QUESTIONS
     assert "modelAnswer: q.modelAnswer" in _TOPIC_QUESTION_ANSWERS
+    assert "referenceAnswer: q.referenceAnswer" in _TOPIC_QUESTION_ANSWERS
     assert "q.correctAnswer AS correctAnswer" in _CONCEPT_QUESTION_ANSWERS
+    assert "q.referenceAnswer AS referenceAnswer" in _CONCEPT_QUESTION_ANSWERS
+
+
+def test_theory_answer_lookup_uses_reference_answer_when_model_answer_is_empty() -> None:
+    rows = [
+        {
+            "id": "theory-1",
+            "type": "theoretical",
+            "correctOption": None,
+            "correctAnswer": None,
+            "modelAnswer": None,
+            "referenceAnswer": "Velocity is displacement per unit time.",
+            "expectedNumericAnswer": None,
+        }
+    ]
+    repository = StaticGraphRepository({_CONCEPT_QUESTION_ANSWERS: rows})
+
+    answers = asyncio.run(repository.list_question_answers("physics-motion"))
+
+    assert answers["theory-1"]["referenceAnswer"] == "Velocity is displacement per unit time."
 
 
 def test_assessment_items_map_mcq_and_theory_without_exposing_answers() -> None:
