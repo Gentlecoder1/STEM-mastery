@@ -24,6 +24,7 @@ class Topic(BaseModel):
     id: str
     name: str
     iri: str | None = None
+    level: str | None = None
 
 
 class ConceptRef(BaseModel):
@@ -37,6 +38,7 @@ class ConceptSummary(BaseModel):
     name: str | None = None
     prefLabel: str | None = None
     iri: str | None = None
+    level: str | None = None
     prerequisites: list[ConceptRef] = Field(default_factory=list)
 
 

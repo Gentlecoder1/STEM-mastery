@@ -94,12 +94,28 @@ export type CatalogTopic = {
   id: string;
   name: string;
   subjectId: SubjectId | string;
+  /** Senior secondary class the topic belongs to (SS1, SS2 or SS3). */
+  level?: CurriculumLevel;
 };
+
+export const CURRICULUM_LEVELS = ['SS1', 'SS2', 'SS3'] as const;
+export type CurriculumLevel = (typeof CURRICULUM_LEVELS)[number];
+
+/** Topics cached before levels existed were all SS1. */
+export function topicLevel(topic: Pick<CatalogTopic, 'level'>): CurriculumLevel {
+  return topic.level ?? 'SS1';
+}
+
+export function toCurriculumLevel(value: string | null | undefined): CurriculumLevel {
+  return (CURRICULUM_LEVELS as readonly string[]).includes(value ?? '')
+    ? (value as CurriculumLevel)
+    : 'SS1';
+}
 
 // -- API response shapes -----------------------------------------------------
 
 export type ApiSubject = { id: string; name: string; iri: string | null };
-export type ApiTopic = { id: string; name: string; iri: string | null };
+export type ApiTopic = { id: string; name: string; iri: string | null; level?: string | null };
 export type ApiConceptSummary = {
   id: string;
   hasLesson?: boolean;

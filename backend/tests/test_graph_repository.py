@@ -45,6 +45,7 @@ class StaticGraphRepository(GraphRepository):
 
 def test_curriculum_queries_use_relationship_order_and_prerequisite_direction() -> None:
     assert "ORDER BY r.order ASC" in _TOPICS
+    assert "$level IS NULL OR level = $level" in _TOPICS
     assert "ORDER BY r.order ASC" in _CONCEPTS
     assert "(p:Concept)-[:PREREQUISITE_OF]->(c:Concept {id: $concept_id})" in _PREREQUISITES
     assert "MATCH (p:Concept)-[:PREREQUISITE_OF]->(c:Concept)" in _CONCEPT_EDGES

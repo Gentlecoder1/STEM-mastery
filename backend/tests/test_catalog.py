@@ -88,8 +88,20 @@ def test_list_topics(client: TestClient) -> None:
     response = client.get("/api/v1/subjects/physics/topics")
     assert response.status_code == 200
     assert response.json() == [
-        {"id": "topic-speed-velocity", "name": "Speed and velocity", "iri": None}
+        {"id": "topic-speed-velocity", "name": "Speed and velocity", "iri": None, "level": "SS1"},
+        {"id": "topic-projectiles", "name": "Projectiles", "iri": None, "level": "SS2"},
     ]
+
+
+def test_list_topics_filtered_by_class_level(client: TestClient) -> None:
+    response = client.get("/api/v1/subjects/physics/topics", params={"level": "SS2"})
+    assert response.status_code == 200
+    assert [topic["id"] for topic in response.json()] == ["topic-projectiles"]
+
+
+def test_list_topics_rejects_unknown_class_level(client: TestClient) -> None:
+    response = client.get("/api/v1/subjects/physics/topics", params={"level": "JSS3"})
+    assert response.status_code == 422
 
 
 def test_list_concepts_ordered_with_prerequisites(client: TestClient) -> None:

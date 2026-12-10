@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -13,7 +14,14 @@ import type { RootScreenProps } from '../navigation/types';
 import { useProgress } from '../progressContext';
 import { usePreferences } from '../preferencesContext';
 import { useCatalog } from '../catalogContext';
-import { subjectTheme, type CatalogTopic } from '../types/catalog';
+import {
+  CURRICULUM_LEVELS,
+  subjectTheme,
+  toCurriculumLevel,
+  topicLevel,
+  type CatalogTopic,
+  type CurriculumLevel,
+} from '../types/catalog';
 import type { TopicAssessment } from '../lib/progress';
 import type { SubjectId } from '../theme';
 
@@ -26,17 +34,20 @@ const SUBJECT_NAMES: Record<SubjectId, { name: string; focus: string }> = {
 function TopicRow({
   topic,
   assessment,
+  showLevel,
   onPress,
 }: {
   topic: CatalogTopic;
   assessment: TopicAssessment | undefined;
+  showLevel: boolean;
   onPress: () => void;
 }) {
   const styles = useThemedStyles(createStyles);
   const theme = subjectTheme(String(topic.subjectId));
-  const subtitle = assessment
+  const status = assessment
     ? `Quiz score ${assessment.scorePct}% · ${assessment.passed ? 'Passed' : 'Not passed'}`
     : 'Topic quiz not taken';
+  const subtitle = showLevel ? `${topicLevel(topic)} · ${status}` : status;
 
   return (
     <Pressable style={styles.topicRow} onPress={onPress} accessibilityRole="button">
@@ -70,7 +81,17 @@ export default function SubjectDashboardScreen({ navigation, route }: RootScreen
   const { getTopicsForSubject, getTopicConceptIds } = useCatalog();
   const subjectMastery = getSubjectMastery(route.params.subjectId);
 
-  const topics = getTopicsForSubject(route.params.subjectId);
+  // Students start on their own class (JSS3 students start on SS1) and can switch to revise or look ahead.
+  const [viewLevel, setViewLevel] = useState<CurriculumLevel | 'ALL'>(toCurriculumLevel(classLevel));
+  const subjectTopics = getTopicsForSubject(route.params.subjectId);
+  const topics =
+    viewLevel === 'ALL'
+      ? subjectTopics
+      : subjectTopics.filter((topic) => topicLevel(topic) === viewLevel);
+  const levelOptions: (CurriculumLevel | 'ALL')[] = [
+    ...CURRICULUM_LEVELS.filter((level) => subjectTopics.some((topic) => topicLevel(topic) === level)),
+    'ALL',
+  ];
   const conceptCount = topics.reduce(
     (total, topic) => total + getTopicConceptIds(topic.id).length,
     0,
@@ -93,13 +114,35 @@ export default function SubjectDashboardScreen({ navigation, route }: RootScreen
           </Pressable>
           <View style={styles.headerCopy}>
             <Text style={styles.title}>{subject.name}</Text>
-            <Text style={styles.subtitle}>{classLevel} • {subjectMastery}% overall mastery</Text>
+            <Text style={styles.subtitle}>
+              {viewLevel === 'ALL' ? 'SS1 to SS3' : viewLevel} • {subjectMastery}% overall mastery
+            </Text>
           </View>
           <Pressable style={styles.iconButton} accessibilityLabel="More options">
             <MoreIcon size={22} color={colors.primary} />
           </Pressable>
       </View>
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 18 }]}>
+
+        <View style={styles.levelRow} accessibilityRole="tablist">
+          {levelOptions.map((level) => {
+            const selected = level === viewLevel;
+            return (
+              <Pressable
+                key={level}
+                onPress={() => setViewLevel(level)}
+                accessibilityRole="tab"
+                accessibilityState={{ selected }}
+                accessibilityLabel={level === 'ALL' ? 'Show all classes' : `Show ${level} topics`}
+                style={[styles.levelChip, selected && styles.levelChipSelected]}
+              >
+                <Text style={[styles.levelLabel, selected && styles.levelLabelSelected]}>
+                  {level === 'ALL' ? 'All' : level}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
 
         <View style={styles.hero}>
           <MasteryRing percent={subjectMastery} color={colors.yellow} size={84} labelColor={lightColors.surface} />
@@ -136,10 +179,14 @@ export default function SubjectDashboardScreen({ navigation, route }: RootScreen
 
         <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>All topics</Text></View>
         <View style={styles.topicList}>
+          {topics.length === 0 ? (
+            <Text style={styles.topicSubtitle}>No topics for this class yet.</Text>
+          ) : null}
           {topics.map((topic) => (
             <TopicRow
               key={topic.id}
               topic={topic}
+              showLevel={viewLevel === 'ALL'}
               assessment={topicAssessments[topic.id]}
               onPress={() => navigation.navigate('TopicOverview', { topicId: topic.id })}
             />
@@ -183,6 +230,11 @@ const createStyles = () => StyleSheet.create({
   continueCard: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 76, padding: 12, borderRadius: 18, borderWidth: 1.5, borderColor: colors.primary, backgroundColor: colors.primarySoft },
   continueIcon: { backgroundColor: colors.blueSoft },
   topicList: { gap: 9 },
+  levelRow: { flexDirection: 'row', gap: 8 },
+  levelChip: { height: 34, paddingHorizontal: 16, borderRadius: 999, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
+  levelChipSelected: { borderColor: colors.primary, backgroundColor: colors.primarySoft },
+  levelLabel: { fontFamily: fonts.medium, fontSize: 13, color: colors.slate },
+  levelLabelSelected: { color: colors.primary },
   topicRow: { flexDirection: 'row', alignItems: 'center', gap: 13, minHeight: 75, paddingHorizontal: 12, paddingVertical: 11, borderRadius: 17, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, ...shadow.frame },
   topicRowCurrent: { borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
   topicIcon: { width: 50, height: 50, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },

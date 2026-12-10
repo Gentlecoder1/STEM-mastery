@@ -150,10 +150,14 @@ class FakeGraphRepository:
             {"id": "mathematics", "name": "Mathematics", "iri": None},
         ]
 
-    async def list_topics(self, subject_id: str) -> list[dict]:
+    async def list_topics(self, subject_id: str, level: str | None = None) -> list[dict]:
         if subject_id != "physics":
             return []
-        return [{"id": "topic-speed-velocity", "name": "Speed and velocity", "iri": None}]
+        topics = [
+            {"id": "topic-speed-velocity", "name": "Speed and velocity", "iri": None, "level": "SS1"},
+            {"id": "topic-projectiles", "name": "Projectiles", "iri": None, "level": "SS2"},
+        ]
+        return [topic for topic in topics if level is None or topic["level"] == level]
 
     async def search_concepts(self, query: str, limit: int = 20) -> list[dict]:
         if "vector" not in query.lower():

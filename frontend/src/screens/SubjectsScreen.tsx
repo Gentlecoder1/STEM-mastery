@@ -25,6 +25,7 @@ import { useProgress } from '../progressContext';
 import { usePreferences } from '../preferencesContext';
 import { useCatalog } from '../catalogContext';
 import { isApiConfigured } from '../lib/api';
+import { toCurriculumLevel, topicLevel } from '../types/catalog';
 
 type IconComponent = (props: IconProps) => React.JSX.Element;
 
@@ -206,12 +207,15 @@ export default function SubjectsScreen({ navigation }: RootScreenProps<'Subjects
           </View>
 
           {SUBJECTS.map((s) => {
-            const subjectTopics = getTopicsForSubject(s.id);
+            const studentLevel = toCurriculumLevel(classLevel);
+            const subjectTopics = getTopicsForSubject(s.id).filter(
+              (topic) => topicLevel(topic) === studentLevel,
+            );
             const started = subjectTopics.filter((topic) =>
               getTopicConceptIds(topic.id).some((conceptId) => completedConcepts.includes(conceptId)),
             ).length;
             const detail = curriculumAvailable
-              ? `${started} of ${subjectTopics.length} ${
+              ? `${started} of ${subjectTopics.length} ${studentLevel} ${
                   subjectTopics.length === 1 ? 'topic' : 'topics'
                 } started`
               : status === 'error'

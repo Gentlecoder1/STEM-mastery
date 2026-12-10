@@ -16,6 +16,7 @@ import {
   mapConceptDetail,
   mapConceptSummary,
   toCatalogSubject,
+  toCurriculumLevel,
   type CatalogSubject,
   type CatalogTopic,
   type Concept,
@@ -113,7 +114,15 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
                   : concept,
               );
             }
-            return { topic: { id: topic.id, name: topic.name, subjectId }, topicConcepts };
+            return {
+              topic: {
+                id: topic.id,
+                name: topic.name,
+                subjectId,
+                level: toCurriculumLevel(topic.level),
+              },
+              topicConcepts,
+            };
           }),
         );
         return topicsWithConcepts;
