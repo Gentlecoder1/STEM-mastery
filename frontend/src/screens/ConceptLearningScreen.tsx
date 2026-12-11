@@ -1,5 +1,5 @@
 import { useConnectivity } from '../connectivityContext';
-import { studyBatch } from '../lib/learningPath';
+import { conceptLevel, dependentsOf, studyBatch } from '../lib/learningPath';
 import { useEffect, useMemo } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
@@ -118,9 +118,34 @@ export default function ConceptLearningScreen({
   const { conceptId, returnToConceptId } = route.params;
   const concept = getConcept(conceptId);
   const topicId = route.params.topicId ?? concept?.topicIds[0];
-  const lessonIds = route.params.lessonIds ?? (returnToConceptId ? [conceptId] : studyBatch(
-    catalog, conceptId, topicId, (id) => !isConceptCompleted(id) && (isOnline || offline.isDownloaded(id)),
-  ));
+  const lessonIds = route.params.lessonIds ?? (returnToConceptId ? [conceptId] : studyBatch(catalog, conceptId, {
+    canStudy: (id) => !isConceptCompleted(id) && (isOnline || offline.isDownloaded(id)),
+    isCompleted: isConceptCompleted,
+  }));
+  // How this lesson sits in the graph: what it builds on (incoming PREREQUISITE_OF), what it
+  // leads to (outgoing PREREQUISITE_OF) and what it shares ideas with (RELATED_TO), labelled by
+  // subject and class so cross-subject and cross-class links are visible.
+  const studiedBefore = new Set(lessonIds.slice(0, lessonIds.indexOf(conceptId)));
+  const describe = (ids: readonly string[]) =>
+    ids
+      .map((id) => {
+        const linked = getConcept(id);
+        if (!linked) return null;
+        const subject = linked.subjectIds[0] ?? '';
+        return {
+          id,
+          title: linked.title,
+          label: `${subject.charAt(0).toUpperCase()}${subject.slice(1)} · ${conceptLevel(catalog, id)}`,
+          done: isConceptCompleted(id) || studiedBefore.has(id),
+          otherSubject: subject !== (concept?.subjectIds[0] ?? ''),
+        };
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null);
+  const connections = [
+    { key: 'builds-on', label: 'BUILDS ON', items: describe(concept?.prerequisiteIds ?? []) },
+    { key: 'leads-to', label: 'LEADS TO', items: describe(dependentsOf(catalog.concepts, conceptId)).slice(0, 5) },
+    { key: 'related', label: 'RELATED', items: describe(concept?.relatedConceptIds ?? []) },
+  ].filter((group) => group.items.length > 0);
   const nextLesson = lessonIds[lessonIds.indexOf(conceptId) + 1];
   const cachedContent = offline.getLessonContent(conceptId);
   useEffect(() => {
@@ -196,7 +221,7 @@ export default function ConceptLearningScreen({
           </Text>
         </View>
         <Text style={styles.headerCounter}>
-          Concept {lessonIds.indexOf(conceptId) + 1} of {lessonIds.length}
+          Lesson {lessonIds.indexOf(conceptId) + 1} of {lessonIds.length}
         </Text>
       </View>
 
@@ -207,6 +232,24 @@ export default function ConceptLearningScreen({
           { paddingBottom: insets.bottom + 104 },
         ]}
       >
+        {connections.length ? (
+          <View style={styles.linksCard} accessibilityLabel="How this lesson connects to others">
+            {connections.map((group) => (
+              <View key={group.key} style={styles.linkGroup}>
+                <Text style={styles.linksLabel}>{group.label}</Text>
+                {group.items.map((item) => (
+                  <View key={item.id} style={styles.linkRow}>
+                    <Text style={[styles.linkDot, item.done && styles.linkDotDone]}>{item.done ? '✓' : '•'}</Text>
+                    <View style={styles.linkCopy}>
+                      <Text style={styles.linkTitle}>{item.title}</Text>
+                      <Text style={[styles.linkMeta, item.otherSubject && styles.linkMetaCross]}>{item.label}</Text>
+                    </View>
+                  </View>
+                ))}
+              </View>
+            ))}
+          </View>
+        ) : null}
         {lessonItems.map((item) => (
           <ContentCard key={item.id} item={item} conceptTitle={concept?.title ?? 'Concept'} />
         ))}
@@ -256,11 +299,30 @@ const createStyles = () => StyleSheet.create({
     justifyContent: 'center',
   },
   headerCopy: { flex: 1, gap: 2 },
-  headerTitle: { fontFamily: fonts.regular, fontSize: 20, lineHeight: 24, color: colors.ink },
+  headerTitle: { fontFamily: fonts.extrabold, fontSize: 20, lineHeight: 24, color: colors.ink },
   headerSubtitle: { fontFamily: fonts.medium, fontSize: 12, lineHeight: 15, color: colors.slate },
   headerCounter: { fontFamily: fonts.medium, fontSize: 12, lineHeight: 15, color: colors.slate },
 
   scroll: { paddingHorizontal: 18, paddingTop: 22 },
+
+  linksCard: {
+    padding: 14,
+    marginBottom: 14,
+    gap: 10,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.primarySoft,
+  },
+  linksLabel: { fontFamily: fonts.bold, fontSize: 11, lineHeight: 14, letterSpacing: 0.4, color: colors.primary },
+  linkGroup: { gap: 8 },
+  linkRow: { flexDirection: 'row', gap: 10, alignItems: 'flex-start' },
+  linkDot: { width: 16, fontFamily: fonts.bold, fontSize: 15, lineHeight: 20, color: colors.slate, textAlign: 'center' },
+  linkDotDone: { color: colors.green },
+  linkCopy: { flex: 1, gap: 1 },
+  linkTitle: { fontFamily: fonts.medium, fontSize: 14, lineHeight: 19, color: colors.ink },
+  linkMeta: { fontFamily: fonts.medium, fontSize: 11, lineHeight: 14, color: colors.slate },
+  linkMetaCross: { color: colors.violet },
 
   lessonSection: {
     padding: 18,

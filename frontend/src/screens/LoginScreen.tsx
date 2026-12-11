@@ -131,7 +131,7 @@ const createStyles = () => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.canvas },
   content: { flexGrow: 1, paddingHorizontal: 20, justifyContent: 'space-between' },
   top: { gap: 8 },
-  title: { fontFamily: fonts.regular, fontSize: 28, lineHeight: 32.2, color: colors.ink },
+  title: { fontFamily: fonts.extrabold, fontSize: 28, lineHeight: 32.2, color: colors.ink },
   subtitle: { fontFamily: fonts.medium, fontSize: 15, lineHeight: 21.75, color: colors.slate },
   middle: { gap: 14 },
   orWrap: { flexDirection: 'row', alignItems: 'center', gap: 10 },

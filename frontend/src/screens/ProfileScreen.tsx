@@ -18,6 +18,8 @@ import { SectionHeading } from '../components/PracticeUI';
 import { colors, fonts, lightColors, shadow, type ColorToken } from '../theme';
 import { useTheme, useThemedStyles } from '../themeContext';
 import { navigateToTab } from '../navigation/tabs';
+import { useRewards } from '../useRewards';
+import { BadgeGrid, RewardsCard } from '../components/Rewards';
 import type { RootScreenProps } from '../navigation/types';
 import { CLASS_OPTIONS, SUBJECT_OPTIONS, usePreferences, type ClassLevel } from '../preferencesContext';
 import { useProfile } from '../profileContext';
@@ -49,6 +51,7 @@ const MENU = [
 ];
 
 export default function ProfileScreen({ navigation }: RootScreenProps<'Profile'>) {
+  const rewards = useRewards();
   const insets = useSafeAreaInsets();
   const { statusBarStyle } = useTheme();
   const styles = useThemedStyles(createStyles);
@@ -68,9 +71,9 @@ export default function ProfileScreen({ navigation }: RootScreenProps<'Profile'>
   const [draftSubjects, setDraftSubjects] = useState<SubjectId[]>(subjects);
 
   const stats = [
-    { value: (profile?.xp ?? 0).toLocaleString('en-US'), label: 'Total XP', tint: 'orange' as ColorToken },
+    { value: rewards.xp.toLocaleString('en-US'), label: 'Total XP', tint: 'orange' as ColorToken },
     { value: String(profile?.streak ?? 0), label: 'Streak', tint: 'danger' as ColorToken },
-    { value: '0', label: 'Badges', tint: 'primary' as ColorToken },
+    { value: String(rewards.earnedCount), label: 'Badges', tint: 'primary' as ColorToken },
   ];
   const dailyGoal = profile?.dailyGoal ?? '20 minutes';
 
@@ -107,12 +110,14 @@ export default function ProfileScreen({ navigation }: RootScreenProps<'Profile'>
           <View style={styles.avatar}>
             <UserIcon size={40} color={colors.primary} strokeWidth={1.4} />
             <View style={styles.levelBadge}>
-              <Text style={styles.levelText}>1</Text>
+              <Text style={styles.levelText}>{rewards.level}</Text>
             </View>
           </View>
           <Text style={styles.name}>{profile?.fullName || userName}</Text>
           <Text style={styles.tagline}>{classLevel} learner • {location}</Text>
         </View>
+
+        <RewardsCard rewards={rewards} streak={profile?.streak ?? 0} />
 
         <View style={styles.statsCard}>
           {stats.map(({ value, label, tint }, index) => (
@@ -126,10 +131,13 @@ export default function ProfileScreen({ navigation }: RootScreenProps<'Profile'>
           ))}
         </View>
 
-        <SectionHeading title="Achievements" />
-        <View style={styles.emptyAchievement}>
-          <Text style={styles.emptyAchievementText}>Complete your first lesson to earn a badge.</Text>
-        </View>
+        <SectionHeading title={`Badges · ${rewards.earnedCount} of ${rewards.badges.length}`} />
+        {rewards.earnedCount === 0 ? (
+          <View style={styles.emptyAchievement}>
+            <Text style={styles.emptyAchievementText}>Master your first lesson to unlock 🚀 First Steps.</Text>
+          </View>
+        ) : null}
+        <BadgeGrid badges={rewards.badges} />
 
         <SectionHeading title="Learning profile" />
         <View style={styles.menuList}>
@@ -296,7 +304,7 @@ const createStyles = () => StyleSheet.create({
     paddingHorizontal: 18,
     paddingBottom: 14,
   },
-  title: { fontFamily: fonts.regular, fontSize: 28, lineHeight: 32, color: colors.ink },
+  title: { fontFamily: fonts.extrabold, fontSize: 28, lineHeight: 32, color: colors.ink },
   headerAction: {
     width: 42,
     height: 42,
@@ -333,7 +341,7 @@ const createStyles = () => StyleSheet.create({
     justifyContent: 'center',
   },
   levelText: { fontFamily: fonts.extrabold, fontSize: 10, lineHeight: 12, color: lightColors.inkDeep },
-  name: { fontFamily: fonts.regular, fontSize: 22, lineHeight: 26, color: colors.ink },
+  name: { fontFamily: fonts.extrabold, fontSize: 22, lineHeight: 26, color: colors.ink },
   tagline: { fontFamily: fonts.regular, fontSize: 12, lineHeight: 15, color: colors.slate },
   roleText: { fontFamily: fonts.extrabold, fontSize: 10, lineHeight: 12, color: colors.primary },
 

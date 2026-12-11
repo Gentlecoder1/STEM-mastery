@@ -12,12 +12,14 @@ import { useOffline } from '../offlineContext';
 import { CONTENT_LABELS, QUIZ_PASS_RATIO } from '../types/catalog';
 import type { RootScreenProps } from '../navigation/types';
 import { useProgress } from '../progressContext';
+import { conceptLevel } from '../lib/learningPath';
 
 export default function ConceptDetailsScreen({ navigation, route }: RootScreenProps<'ConceptDetails'>) {
   const insets = useSafeAreaInsets();
   const { statusBarStyle } = useTheme();
   const styles = useThemedStyles(createStyles);
-  const { getConcept, loadConcept, topics, subjects } = useCatalog();
+  const catalog = useCatalog();
+  const { getConcept, loadConcept, topics, subjects } = catalog;
   const { isConceptCompleted, placement } = useProgress();
   const offline = useOffline();
   const concept = getConcept(route.params.conceptId);
@@ -41,8 +43,14 @@ export default function ConceptDetailsScreen({ navigation, route }: RootScreenPr
     navigation.navigate('ConceptLearning', { conceptId, returnToConceptId, topicId: route.params.contextTopicId });
   };
   const startLearning = () => {
+    // Earlier-class prerequisites are assumed known (as in the learning path), so only
+    // unmastered prerequisites from the same or a later class prompt a review first.
+    const levelRank = { SS1: 1, SS2: 2, SS3: 3 } as const;
+    const ownLevel = levelRank[conceptLevel(catalog, concept.id)];
     const prerequisiteIndex = concept.prerequisiteIds.findIndex((id) =>
-      !isConceptCompleted(id) && (placement.conceptMastery[id] ?? 0) < QUIZ_PASS_RATIO,
+      !isConceptCompleted(id)
+      && (placement.conceptMastery[id] ?? 0) < QUIZ_PASS_RATIO
+      && levelRank[conceptLevel(catalog, id)] >= ownLevel,
     );
     if (prerequisiteIndex < 0) {
       beginLesson(concept.id, route.params.returnToConceptId);
@@ -217,7 +225,7 @@ const createStyles = () => StyleSheet.create({
   },
   headerCopy: { flex: 1, gap: 2 },
   headerEyebrow: { fontFamily: fonts.bold, fontSize: 10, lineHeight: 12, color: colors.slate },
-  headerTitle: { fontFamily: fonts.regular, fontSize: 22, lineHeight: 25, color: colors.ink },
+  headerTitle: { fontFamily: fonts.extrabold, fontSize: 22, lineHeight: 25, color: colors.ink },
 
   hero: {
     flexDirection: 'row',
@@ -256,7 +264,7 @@ const createStyles = () => StyleSheet.create({
   contextList: { gap: 3 },
   contextLine: { fontFamily: fonts.medium, fontSize: 12, lineHeight: 16, color: colors.slate },
 
-  sectionTitle: { fontFamily: fonts.regular, fontSize: 17, lineHeight: 21, color: colors.ink },
+  sectionTitle: { fontFamily: fonts.extrabold, fontSize: 17, lineHeight: 21, color: colors.ink },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',

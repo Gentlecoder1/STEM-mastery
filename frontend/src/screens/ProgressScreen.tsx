@@ -15,6 +15,8 @@ import { getSubjects } from '../theme';
 import { useProfile } from '../profileContext';
 import { useProgress } from '../progressContext';
 import { useDisplayName } from '../displayName';
+import { useRewards } from '../useRewards';
+import { BadgeGrid } from '../components/Rewards';
 
   const DAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'] as const;
 
@@ -29,7 +31,8 @@ export default function ProgressScreen({ navigation }: RootScreenProps<'Progress
 
   const completedCount = completedConcepts.length;
   const streak = profile?.streak ?? 0;
-  const xp = profile?.xp ?? 0;
+  const rewards = useRewards();
+  const xp = rewards.xp;
 
   const METRICS_REAL = [
     { value: String(completedCount), label: 'Lessons', tint: 'blue' as ColorToken },
@@ -122,6 +125,7 @@ export default function ProgressScreen({ navigation }: RootScreenProps<'Progress
               );
             })}
           </View>
+          <Text style={styles.streakCaption}>Level {rewards.level} · {rewards.levelTitle} · {rewards.levelSize - rewards.levelXp} XP to the next level</Text>
           <Text style={styles.streakCaption}>{streak === 0 ? 'Complete a concept to start your streak' : streak < 4 ? 'Keep going to build your streak' : 'One more day to beat last week'}</Text>
         </View>
 
@@ -170,6 +174,9 @@ export default function ProgressScreen({ navigation }: RootScreenProps<'Progress
             </View>
           ))}
         </View>
+
+        <SectionHeading title={`Badges · ${rewards.earnedCount} of ${rewards.badges.length}`} action="All" onAction={() => navigation.navigate('Profile')} />
+        <BadgeGrid badges={rewards.badges} compact />
       </ScrollView>
 
       <BottomNav active="Progress" onSelect={navigateToTab(navigation, 'Progress')} />
@@ -189,7 +196,7 @@ const createStyles = () => StyleSheet.create({
     paddingBottom: 14,
   },
   headerCopy: { flex: 1, gap: 2 },
-  title: { fontFamily: fonts.regular, fontSize: 22, lineHeight: 25, color: colors.ink },
+  title: { fontFamily: fonts.extrabold, fontSize: 22, lineHeight: 25, color: colors.ink },
   subtitle: { fontFamily: fonts.medium, fontSize: 12, lineHeight: 16, color: colors.slate },
   headerAction: {
     width: 42,

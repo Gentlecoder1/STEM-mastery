@@ -381,7 +381,7 @@ const createStyles = (c: ThemeColors) => StyleSheet.create({
   iconButton: { width: 42, height: 42, borderRadius: 12, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, alignItems: 'center', justifyContent: 'center' },
   headerCopy: { flex: 1, gap: 2 },
   eyebrow: { fontFamily: fonts.bold, fontSize: 10, lineHeight: 12, color: c.primary },
-  headerTitle: { fontFamily: fonts.regular, fontSize: 20, lineHeight: 24, color: c.ink },
+  headerTitle: { fontFamily: fonts.extrabold, fontSize: 20, lineHeight: 24, color: c.ink },
   headerProgress: { marginHorizontal: 18 },
 
   content: { paddingHorizontal: 18, paddingTop: 24, gap: 18 },
@@ -404,12 +404,12 @@ const createStyles = (c: ThemeColors) => StyleSheet.create({
   resultContent: { paddingHorizontal: 18, gap: 14, alignItems: 'center' },
   resultPill: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: c.primarySoft, borderRadius: 999, paddingVertical: 6, paddingHorizontal: 12 },
   resultPillText: { fontFamily: fonts.extrabold, fontSize: 10, letterSpacing: 0.5, color: c.primary },
-  resultTitle: { fontFamily: fonts.regular, fontSize: 26, lineHeight: 31, color: c.ink, textAlign: 'center' },
+  resultTitle: { fontFamily: fonts.extrabold, fontSize: 26, lineHeight: 31, color: c.ink, textAlign: 'center' },
   resultSubtitle: { fontFamily: fonts.regular, fontSize: 14, lineHeight: 20, color: c.slate, textAlign: 'center', maxWidth: 340 },
   scoreCard: { alignSelf: 'stretch', flexDirection: 'row', alignItems: 'center', gap: 16, padding: 16, borderRadius: 18, backgroundColor: c.surface, ...shadow.frame },
   scoreCopy: { flex: 1, gap: 4 },
   scoreEyebrow: { fontFamily: fonts.extrabold, fontSize: 10, letterSpacing: 1, color: c.slate },
-  scoreTitle: { fontFamily: fonts.regular, fontSize: 22, lineHeight: 26, color: c.ink },
+  scoreTitle: { fontFamily: fonts.extrabold, fontSize: 22, lineHeight: 26, color: c.ink },
   scorePercent: { fontFamily: fonts.extrabold, fontSize: 13, color: c.primary },
 
   sectionTitle: { alignSelf: 'stretch', fontFamily: fonts.regular, fontSize: 17, lineHeight: 21, color: c.ink },

@@ -123,6 +123,8 @@ export type ApiConceptSummary = {
   prefLabel: string | null;
   iri: string | null;
   prerequisites: { id: string; name: string | null }[];
+  /** RELATED_TO links (shared ideas, often across subjects). */
+  related?: { id: string; name: string | null }[];
 };
 export type TopicPacketConcept = ApiConceptSummary & {
   order: number | null;
@@ -319,9 +321,9 @@ export function mapConceptSummary(
     definition: '',
     whyItMatters: '',
     prerequisites: api.prerequisites.map((item) => item.name ?? item.id),
-    related: [],
+    related: (api.related ?? []).map((item) => item.name ?? item.id),
     prerequisiteIds: api.prerequisites.map((item) => item.id),
-    relatedConceptIds: [],
+    relatedConceptIds: (api.related ?? []).map((item) => item.id),
     hasLesson: api.hasLesson ?? false,
     tint: theme.tint,
     soft: theme.soft,

@@ -58,7 +58,8 @@ RETURN c.id AS id, coalesce(c.name, c.prefLabel, c.id) AS name,
        collect(DISTINCT CASE
            WHEN p IS NOT NULL
            THEN {id: p.id, name: coalesce(p.name, p.prefLabel, p.id)}
-       END) AS prerequisites
+       END) AS prerequisites,
+       [(c)-[:RELATED_TO]-(rc:Concept) | {id: rc.id, name: coalesce(rc.name, rc.prefLabel, rc.id)}] AS related
 ORDER BY r.order ASC
 """
 

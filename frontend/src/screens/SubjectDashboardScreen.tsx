@@ -7,22 +7,21 @@ import BottomNav from '../components/BottomNav';
 import { navigateToTab } from '../navigation/tabs';
 import MasteryRing from '../components/MasteryRing';
 import { GaugeIcon, ChartIcon, BookOpenIcon } from '../components/glyphs';
-import { CheckCircleIcon, ChevronRightIcon, MoreIcon, ArrowLeftIcon } from '../components/icons';
+import { CheckCircleIcon, MoreIcon, ArrowLeftIcon } from '../components/icons';
 import { colors, fonts, lightColors, shadow } from '../theme';
 import { useTheme, useThemedStyles } from '../themeContext';
 import type { RootScreenProps } from '../navigation/types';
 import { useProgress } from '../progressContext';
 import { usePreferences } from '../preferencesContext';
 import { useCatalog } from '../catalogContext';
+import { JourneyPath, type JourneyStop } from '../components/Rewards';
 import {
   CURRICULUM_LEVELS,
   subjectTheme,
   toCurriculumLevel,
   topicLevel,
-  type CatalogTopic,
   type CurriculumLevel,
 } from '../types/catalog';
-import type { TopicAssessment } from '../lib/progress';
 import type { SubjectId } from '../theme';
 
 const SUBJECT_NAMES: Record<SubjectId, { name: string; focus: string }> = {
@@ -31,52 +30,12 @@ const SUBJECT_NAMES: Record<SubjectId, { name: string; focus: string }> = {
   chemistry: { name: 'Chemistry', focus: 'atomic structure' },
 };
 
-function TopicRow({
-  topic,
-  assessment,
-  showLevel,
-  onPress,
-}: {
-  topic: CatalogTopic;
-  assessment: TopicAssessment | undefined;
-  showLevel: boolean;
-  onPress: () => void;
-}) {
-  const styles = useThemedStyles(createStyles);
-  const theme = subjectTheme(String(topic.subjectId));
-  const status = assessment
-    ? `Quiz score ${assessment.scorePct}% · ${assessment.passed ? 'Passed' : 'Not passed'}`
-    : 'Topic quiz not taken';
-  const subtitle = showLevel ? `${topicLevel(topic)} · ${status}` : status;
-
-  return (
-    <Pressable style={styles.topicRow} onPress={onPress} accessibilityRole="button">
-      <View style={[styles.topicIcon, { backgroundColor: colors[theme.soft] }]}>
-        {assessment?.passed ? (
-          <CheckCircleIcon size={22} color={colors[theme.tint]} />
-        ) : (
-          <GaugeIcon size={22} color={colors[theme.tint]} />
-        )}
-      </View>
-      <View style={styles.topicCopy}>
-        <Text style={styles.topicTitle}>{topic.name}</Text>
-        <Text style={styles.topicSubtitle}>{subtitle}</Text>
-      </View>
-      {assessment?.passed ? (
-        <CheckCircleIcon size={23} color={colors.green} />
-      ) : (
-        <ChevronRightIcon size={22} color={colors[theme.tint]} />
-      )}
-    </Pressable>
-  );
-}
-
 export default function SubjectDashboardScreen({ navigation, route }: RootScreenProps<'SubjectDashboard'>) {
   const insets = useSafeAreaInsets();
   const { statusBarStyle } = useTheme();
   const styles = useThemedStyles(createStyles);
   const subject = SUBJECT_NAMES[route.params.subjectId];
-  const { getSubjectMastery, getTopicMastery, topicAssessments } = useProgress();
+  const { getSubjectMastery, getTopicMastery, topicAssessments, isConceptCompleted } = useProgress();
   const { classLevel } = usePreferences();
   const { getTopicsForSubject, getTopicConceptIds } = useCatalog();
   const subjectMastery = getSubjectMastery(route.params.subjectId);
@@ -104,6 +63,27 @@ export default function SubjectDashboardScreen({ navigation, route }: RootScreen
 
   const continueTopic =
     topics.find((topic) => !topicAssessments[topic.id]?.passed) ?? topics[0];
+  const journeyStops: JourneyStop[] = topics.map((topic) => {
+    const ids = getTopicConceptIds(topic.id);
+    const mastered = ids.filter((id) => isConceptCompleted(id)).length;
+    const done = topicAssessments[topic.id]?.passed || (ids.length > 0 && mastered === ids.length);
+    const state: JourneyStop['state'] = done
+      ? 'done'
+      : topic.id === continueTopic?.id
+        ? 'active'
+        : mastered > 0
+          ? 'next'
+          : 'upcoming';
+    const level = viewLevel === 'ALL' ? `${topicLevel(topic)} · ` : '';
+    return {
+      id: topic.id,
+      title: topic.name,
+      subtitle: state === 'active'
+        ? `${level}You are here · ${mastered}/${ids.length} lessons`
+        : `${level}${mastered}/${ids.length} lessons mastered`,
+      state,
+    };
+  });
 
   return (
     <View style={styles.root}>
@@ -147,8 +127,12 @@ export default function SubjectDashboardScreen({ navigation, route }: RootScreen
         <View style={styles.hero}>
           <MasteryRing percent={subjectMastery} color={colors.yellow} size={84} labelColor={lightColors.surface} />
           <View style={styles.heroCopy}>
-            <Text style={styles.heroTitle}>Start your {subject.focus} learning journey</Text>
-            <Text style={styles.heroSubtitle}>Explore your first lesson to begin building mastery</Text>
+            <Text style={styles.heroTitle}>
+              {subjectMastery > 0 ? `Keep going! You are ${subjectMastery}% of the way` : `Start your ${subject.focus} adventure`}
+            </Text>
+            <Text style={styles.heroSubtitle}>
+              {journeyStops.filter((stop) => stop.state === 'done').length} of {journeyStops.length} topics complete on this map
+            </Text>
           </View>
         </View>
 
@@ -177,21 +161,17 @@ export default function SubjectDashboardScreen({ navigation, route }: RootScreen
           </>
         ) : null}
 
-        <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>All topics</Text></View>
-        <View style={styles.topicList}>
-          {topics.length === 0 ? (
-            <Text style={styles.topicSubtitle}>No topics for this class yet.</Text>
-          ) : null}
-          {topics.map((topic) => (
-            <TopicRow
-              key={topic.id}
-              topic={topic}
-              showLevel={viewLevel === 'ALL'}
-              assessment={topicAssessments[topic.id]}
-              onPress={() => navigation.navigate('TopicOverview', { topicId: topic.id })}
-            />
-          ))}
-        </View>
+        <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Your journey</Text></View>
+        <JourneyPath
+          accent={colors[subjectTheme(route.params.subjectId).tint]}
+          stops={journeyStops}
+          onPress={(id) => navigation.navigate('TopicOverview', { topicId: id })}
+          renderPressable={({ id, onPress, children, style }) => (
+            <Pressable key={id} style={style} onPress={onPress} accessibilityRole="button">
+              {children}
+            </Pressable>
+          )}
+        />
 
         <View style={styles.stats}>
           <View style={[styles.stat, { backgroundColor: colors.blueSoft }]}><BookOpenIcon size={21} color={colors.blue} /><Text style={styles.statValue}>{conceptCount}</Text><Text style={styles.statLabel}>Lessons</Text></View>
@@ -216,7 +196,7 @@ const createStyles = () => StyleSheet.create({
   },
   iconButton: { width: 42, height: 42, borderRadius: 12, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
   headerCopy: { flex: 1, gap: 2 },
-  title: { fontFamily: fonts.regular, fontSize: 22, lineHeight: 25, color: colors.ink },
+  title: { fontFamily: fonts.extrabold, fontSize: 22, lineHeight: 25, color: colors.ink },
   subtitle: { fontFamily: fonts.medium, fontSize: 12, lineHeight: 16, color: colors.slate },
   hero: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 154, padding: 17, borderRadius: 18, backgroundColor: lightColors.blue, ...shadow.card },
   heroCopy: { flex: 1, gap: 7 },
@@ -225,7 +205,7 @@ const createStyles = () => StyleSheet.create({
   heroTitle: { fontFamily: fonts.extrabold, fontSize: 17, lineHeight: 21, color: lightColors.surface },
   heroSubtitle: { fontFamily: fonts.regular, fontSize: 12, lineHeight: 15, color: lightColors.surface },
   sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 2 },
-  sectionTitle: { fontFamily: fonts.regular, fontSize: 17, lineHeight: 21, color: colors.ink },
+  sectionTitle: { fontFamily: fonts.extrabold, fontSize: 17, lineHeight: 21, color: colors.ink },
   link: { fontFamily: fonts.bold, fontSize: 14, color: colors.primary },
   continueCard: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 76, padding: 12, borderRadius: 18, borderWidth: 1.5, borderColor: colors.primary, backgroundColor: colors.primarySoft },
   continueIcon: { backgroundColor: colors.blueSoft },

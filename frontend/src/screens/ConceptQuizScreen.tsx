@@ -11,12 +11,15 @@ import { answerHash, coverageFeedback, markOffline, summariseOffline, type Offli
 import { useConnectivity } from '../connectivityContext';
 import { useProgress } from '../progressContext';
 import { checkAnswer, submitConceptQuiz, type CheckResult, type ConceptQuizSubmitResult } from '../lib/assessmentApi';
-import { findAvailableConcept, nextTopicLesson } from '../lib/learningPath';
+import { findAvailableConcept, nextOnGraph, nextTopicLesson } from '../lib/learningPath';
 import { prettyMath } from '../lib/mathText';
 import { colors, fonts } from '../theme';
 import { useTheme, useThemedStyles } from '../themeContext';
 import { type QuizQuestion } from '../types/catalog';
 import type { ConceptAssessmentScore, RootScreenProps } from '../navigation/types';
+import { BadgeGrid, Confetti } from '../components/Rewards';
+import { useRewards } from '../useRewards';
+import { newlyEarned, XP_PER_MASTERED_LESSON } from '../lib/rewards';
 
 export default function ConceptQuizScreen({ navigation, route }: RootScreenProps<'ConceptQuiz'>) {
   const insets = useSafeAreaInsets();
@@ -163,10 +166,30 @@ export default function ConceptQuizScreen({ navigation, route }: RootScreenProps
   };
   const order = topicId ? catalog.getTopicConceptIds(topicId) : [];
   const position = order.indexOf(assessmentIds[assessmentIds.length - 1] ?? conceptId);
-  const following = position < 0 ? undefined : order.slice(position + 1)
-    .find((id) => canContinue(id) && getConcept(id)?.hasLesson);
-  const next = following ? { conceptId: following, topicId } :
-    nextTopicLesson(catalog, catalog.topics, topicId, canContinue);
+  const buildSessionResults = (latest: ConceptQuizSubmitResult): ConceptAssessmentScore[] => [
+    ...(route.params.assessmentResults ?? []).filter((item) => item.conceptId !== latest.conceptId),
+    { conceptId: latest.conceptId, correct: latest.correct, total: latest.total, scorePct: latest.scorePct },
+  ];
+  const masteredInSession = new Set(
+    (result ? buildSessionResults(result) : route.params.assessmentResults ?? [])
+      .filter((item) => item.scorePct === 100)
+      .map((item) => item.conceptId),
+  );
+  const sessionMasteredIds = Array.from(masteredInSession);
+  const rewardsAfter = useRewards({ add: sessionMasteredIds });
+  const rewardsBefore = useRewards({ remove: sessionMasteredIds });
+  const earnedBadges = newlyEarned(rewardsBefore, rewardsAfter);
+  // Walk the knowledge graph from the last lesson of this session to the next connected lesson.
+  const graphNext = nextOnGraph(
+    catalog,
+    assessmentIds[assessmentIds.length - 1] ?? conceptId,
+    {
+      canStudy: (id) => canContinue(id) && !assessmentIds.includes(id),
+      isCompleted: (id) => isConceptCompleted(id) || masteredInSession.has(id),
+    },
+    new Set(assessmentIds),
+  );
+  const next = graphNext ?? nextTopicLesson(catalog, catalog.topics, topicId, canContinue);
   const fallbackFollowing = position < 0 ? undefined : order.slice(position + 1)
     .find(canOpenLesson);
   const fallbackNextTopic = nextTopicLesson(catalog, catalog.topics, topicId, canOpenLesson);
@@ -204,7 +227,13 @@ export default function ConceptQuizScreen({ navigation, route }: RootScreenProps
     });
   };
 
-  if (loading) {
+  useEffect(() => {
+    // One combined assessment: move straight on to the next lesson's questions.
+    if (result && nextAssessment) continueAssessment(buildSessionResults(result));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [result]);
+
+  if (loading || (result && nextAssessment)) {
     return (
       <View style={[styles.root, styles.centered]}>
         <StatusBar style={statusBarStyle} />
@@ -226,15 +255,7 @@ export default function ConceptQuizScreen({ navigation, route }: RootScreenProps
   }
 
   if (result) {
-    const sessionResults: ConceptAssessmentScore[] = [
-      ...(route.params.assessmentResults ?? []).filter((item) => item.conceptId !== result.conceptId),
-      {
-        conceptId: result.conceptId,
-        correct: result.correct,
-        total: result.total,
-        scorePct: result.scorePct,
-      },
-    ];
+    const sessionResults = buildSessionResults(result);
     const failedResults = sessionResults.filter((item) => item.scorePct < 100);
     const mastered = result.scorePct === 100;
     const relatedNext = result.relatedConcepts.find(
@@ -256,7 +277,28 @@ export default function ConceptQuizScreen({ navigation, route }: RootScreenProps
       <View style={styles.root}>
         <StatusBar style={statusBarStyle} />
         <ScrollView contentContainerStyle={[styles.result, { paddingTop: insets.top + 28, paddingBottom: insets.bottom + 24 }]}>
-          <CheckCircleIcon size={48} color={mastered ? colors.success : colors.orange} />
+          {!nextAssessment && failedResults.length === 0 ? (
+            <View style={styles.celebrate}>
+              <Text style={styles.celebrateEmoji}>🎉</Text>
+              <Text style={styles.celebrateTitle}>
+                {sessionResults.length > 1 ? `All ${sessionResults.length} lessons mastered!` : 'Lesson mastered!'}
+              </Text>
+              <View style={styles.xpPill}>
+                <Text style={styles.xpText}>+{sessionResults.length * XP_PER_MASTERED_LESSON} XP</Text>
+              </View>
+              <Text style={styles.message}>
+                Level {rewardsAfter.level} · {rewardsAfter.levelTitle} · {rewardsAfter.xp} XP in total
+              </Text>
+              {earnedBadges.length ? (
+                <View style={styles.newBadges}>
+                  <Text style={styles.newBadgesLabel}>NEW BADGE{earnedBadges.length > 1 ? 'S' : ''} UNLOCKED</Text>
+                  <BadgeGrid badges={earnedBadges} />
+                </View>
+              ) : null}
+            </View>
+          ) : (
+            <CheckCircleIcon size={48} color={mastered ? colors.success : colors.orange} />
+          )}
           {nextAssessment ? (
             <>
               <Text style={styles.resultTitle}>Concept check complete</Text>
@@ -277,10 +319,10 @@ export default function ConceptQuizScreen({ navigation, route }: RootScreenProps
           ) : (
             <>
               <Text style={styles.resultTitle}>
-                {failedResults.length ? 'Review the concepts below 100%' : 'Combined assessment complete'}
+                {failedResults.length ? 'Revise the lessons not yet mastered' : 'Your results'}
               </Text>
               <Text style={styles.message}>
-                Each concept is scored separately. Review any concept below 100%, or continue to the next lesson.
+                Each lesson is scored on its own. Revise any lesson below 100% and retake its questions.
               </Text>
               <View style={styles.assessmentList}>
                 {sessionResults.map((item) => {
@@ -322,14 +364,15 @@ export default function ConceptQuizScreen({ navigation, route }: RootScreenProps
               </View>
               {continuationTarget ? (
                 <Pressable
-                  style={styles.primaryButton}
+                  style={failedResults.length ? styles.secondaryButton : styles.primaryButton}
                   onPress={() => void openRecommendedConcept(continuationTarget)}
                   accessibilityRole="button"
                 >
-                  <Text style={styles.primaryText}>
-                    Continue to next concept{continuationTitle ? `: ${continuationTitle}` : ''}
+                  <Text style={failedResults.length ? styles.secondaryText : styles.primaryText}>
+                    {failedResults.length ? 'Skip revision for now: ' : 'Continue to next lesson'}
+                    {continuationTitle ? `${failedResults.length ? '' : ': '}${continuationTitle}` : ''}
                   </Text>
-                  <ArrowRightIcon size={18} color={colors.onPrimary} />
+                  {failedResults.length ? null : <ArrowRightIcon size={18} color={colors.onPrimary} />}
                 </Pressable>
               ) : (
                 <Pressable
@@ -352,6 +395,7 @@ export default function ConceptQuizScreen({ navigation, route }: RootScreenProps
             <Text style={styles.secondaryText}>Back to learning</Text>
           </Pressable>
         </ScrollView>
+        {!nextAssessment && failedResults.length === 0 ? <Confetti /> : null}
       </View>
     );
   }
@@ -364,7 +408,11 @@ export default function ConceptQuizScreen({ navigation, route }: RootScreenProps
           <ArrowLeftIcon size={22} color={colors.ink} />
         </Pressable>
         <View style={styles.headerCopy}>
-          <Text style={styles.eyebrow}>CONCEPT CHECK</Text>
+          <Text style={styles.eyebrow}>
+            {assessmentIds.length > 1
+              ? `ASSESSMENT · LESSON ${assessmentIds.indexOf(conceptId) + 1} OF ${assessmentIds.length}`
+              : 'CONCEPT CHECK'}
+          </Text>
           <Text style={styles.headerTitle}>{concept?.title ?? 'Assessment'}</Text>
         </View>
         <Text style={styles.counter}>{index + 1} / {questions.length}</Text>
@@ -442,6 +490,13 @@ export default function ConceptQuizScreen({ navigation, route }: RootScreenProps
 
 const createStyles = () => StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.canvas },
+  celebrate: { alignItems: 'center', gap: 10, alignSelf: 'stretch' },
+  celebrateEmoji: { fontSize: 64, lineHeight: 76 },
+  celebrateTitle: { fontFamily: fonts.extrabold, fontSize: 26, lineHeight: 32, color: colors.ink, textAlign: 'center' },
+  xpPill: { paddingHorizontal: 18, height: 40, borderRadius: 999, backgroundColor: colors.yellow, justifyContent: 'center' },
+  xpText: { fontFamily: fonts.extrabold, fontSize: 18, color: '#16204A' },
+  newBadges: { alignSelf: 'stretch', gap: 10, marginTop: 6 },
+  newBadgesLabel: { fontFamily: fonts.bold, fontSize: 11, letterSpacing: 0.6, color: colors.primary, textAlign: 'center' },
   centered: { alignItems: 'center', justifyContent: 'center', gap: 16, paddingHorizontal: 24 },
   header: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 18, paddingBottom: 14 },
   headerCopy: { flex: 1, gap: 3 },

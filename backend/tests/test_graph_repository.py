@@ -47,6 +47,7 @@ def test_curriculum_queries_use_relationship_order_and_prerequisite_direction() 
     assert "ORDER BY r.order ASC" in _TOPICS
     assert "$level IS NULL OR level = $level" in _TOPICS
     assert "ORDER BY r.order ASC" in _CONCEPTS
+    assert "[:RELATED_TO]" in _CONCEPTS
     assert "(p:Concept)-[:PREREQUISITE_OF]->(c:Concept {id: $concept_id})" in _PREREQUISITES
     assert "MATCH (p:Concept)-[:PREREQUISITE_OF]->(c:Concept)" in _CONCEPT_EDGES
     assert "RETURN c.id AS conceptId, p.id AS prerequisiteId" in _CONCEPT_EDGES
@@ -233,6 +234,28 @@ def test_theory_answer_lookup_uses_reference_answer_when_model_answer_is_empty()
 
     answers = asyncio.run(repository.list_question_answers("physics-motion"))
 
+    assert answers["theory-1"]["referenceAnswer"] == "Velocity is displacement per unit time."
+
+
+def test_topic_theory_answer_lookup_uses_reference_answer_property() -> None:
+    rows = [
+        {
+            "questions": [
+                {
+                    "id": "theory-1",
+                    "type": "theoretical",
+                    "modelAnswer": None,
+                    "referenceAnswer": "Velocity is displacement per unit time.",
+                    "expectedNumericAnswer": None,
+                }
+            ]
+        }
+    ]
+    repository = StaticGraphRepository({_TOPIC_QUESTION_ANSWERS: rows})
+
+    answers = asyncio.run(repository.list_topic_question_answers("topic-speed-velocity"))
+
+    assert answers is not None
     assert answers["theory-1"]["referenceAnswer"] == "Velocity is displacement per unit time."
 
 

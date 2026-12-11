@@ -40,6 +40,7 @@ class ConceptSummary(BaseModel):
     iri: str | None = None
     level: str | None = None
     prerequisites: list[ConceptRef] = Field(default_factory=list)
+    related: list[ConceptRef] = Field(default_factory=list)
 
 
 class ConceptContext(BaseModel):

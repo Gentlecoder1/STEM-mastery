@@ -53,22 +53,23 @@ export default function MasteryRing({ percent, color, size = SIZE, labelColor = 
           transform="rotate(-90 22 22)"
         />
       </Svg>
-      <Text style={[styles.value, { fontSize: 10 * scale, lineHeight: 12 * scale, color: labelColor }]}>
-        {percent}%
-      </Text>
+      <View style={styles.center} pointerEvents="none">
+        <Text style={[styles.value, { fontSize: 10 * scale, lineHeight: 12 * scale, color: labelColor }]}>
+          {percent}%
+        </Text>
+      </View>
     </View>
   );
 }
 
 const createStyles = () => StyleSheet.create({
+  center: {
+    position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   value: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
     textAlign: 'center',
-    textAlignVertical: 'center',
     fontFamily: fonts.extrabold,
     fontSize: 10,
     lineHeight: 12,
