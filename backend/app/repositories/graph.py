@@ -41,8 +41,10 @@ ORDER BY name
 
 _TOPICS = """
 MATCH (:Subject {id: $subject_id})-[r:HAS_TOPIC]->(t:Topic)
+WITH t, r, coalesce(t.level, 'SS1') AS level
+WHERE $level IS NULL OR level = $level
 RETURN t.id AS id, coalesce(t.name, t.prefLabel, t.id) AS name, t.iri AS iri,
-       r.order AS order
+       r.order AS order, level
 ORDER BY r.order ASC
 """
 
@@ -52,10 +54,12 @@ OPTIONAL MATCH (p:Concept)-[:PREREQUISITE_OF]->(c)
 RETURN c.id AS id, coalesce(c.name, c.prefLabel, c.id) AS name,
        c.prefLabel AS prefLabel, c.iri AS iri, r.order AS order,
        EXISTS { MATCH (c)-[:HAS_CONTENT]->(:LearningContent) } AS hasLesson,
+       coalesce(c.level, 'SS1') AS level,
        collect(DISTINCT CASE
            WHEN p IS NOT NULL
            THEN {id: p.id, name: coalesce(p.name, p.prefLabel, p.id)}
-       END) AS prerequisites
+       END) AS prerequisites,
+       [(c)-[:RELATED_TO]-(rc:Concept) | {id: rc.id, name: coalesce(rc.name, rc.prefLabel, rc.id)}] AS related
 ORDER BY r.order ASC
 """
 
@@ -92,7 +96,8 @@ MATCH (t:Topic {id: $topic_id})
 OPTIONAL MATCH (s:Subject)-[:HAS_TOPIC]->(t)
 OPTIONAL MATCH (t)-[:HAS_CONTENT]->(lc:LearningContent)
 RETURN t.id AS id, coalesce(t.name, t.prefLabel, t.id) AS name,
-       t.iri AS iri, head(collect(DISTINCT s.id)) AS subjectId,
+       t.iri AS iri, coalesce(t.level, 'SS1') AS level,
+       head(collect(DISTINCT s.id)) AS subjectId,
        collect(DISTINCT CASE WHEN lc IS NOT NULL THEN properties(lc) END) AS overviewContent
 """
 
@@ -674,8 +679,11 @@ class GraphRepository:
     async def list_subjects(self) -> list[dict[str, Any]]:
         return await self._read(_SUBJECTS)
 
-    async def list_topics(self, subject_id: str) -> list[dict[str, Any]]:
-        return await self._read(_TOPICS, subject_id=subject_id)
+    async def list_topics(
+        self, subject_id: str, level: str | None = None
+    ) -> list[dict[str, Any]]:
+        """Return a subject's topics; ``level`` (SS1, SS2 or SS3) narrows to one class."""
+        return await self._read(_TOPICS, subject_id=subject_id, level=level)
 
     async def list_concepts(self, topic_id: str) -> list[dict[str, Any]]:
         """Return a topic's concepts in authoritative curriculum teaching order."""
@@ -714,6 +722,7 @@ class GraphRepository:
                 "id": topic_row["id"],
                 "name": topic_row["name"],
                 "iri": topic_row.get("iri"),
+                "level": topic_row.get("level"),
             },
             "overviewContent": [
                 _normalize_learning_content(item, fallback_title=topic_row.get("name"))

@@ -313,7 +313,7 @@ const createStyles = () => StyleSheet.create({
 
   section: { gap: 12 },
   block: { gap: 10 },
-  title: { fontFamily: fonts.regular, fontSize: 28, lineHeight: 32.2, color: colors.ink },
+  title: { fontFamily: fonts.extrabold, fontSize: 28, lineHeight: 32.2, color: colors.ink },
   subtitle: { fontFamily: fonts.medium, fontSize: 15, lineHeight: 21.75, color: colors.slate },
   label: { fontFamily: fonts.regular, fontSize: 13, lineHeight: 15.733, color: colors.ink },
   hint: { fontFamily: fonts.regular, fontSize: 12, lineHeight: 14.5227, color: colors.slate },
@@ -425,7 +425,7 @@ const createStyles = () => StyleSheet.create({
     justifyContent: 'center',
     ...shadow.card,
   },
-  successTitle: { fontFamily: fonts.regular, fontSize: 28, lineHeight: 32.2, color: colors.ink },
+  successTitle: { fontFamily: fonts.extrabold, fontSize: 28, lineHeight: 32.2, color: colors.ink },
 
   footer: { marginTop: 'auto', gap: 10 },
   errorText: { color: colors.danger, textAlign: 'center' },

@@ -205,6 +205,6 @@ const createStyles = () => StyleSheet.create({
   disabled: { opacity: 0.45 },
   primaryText: { fontFamily: fonts.bold, color: colors.onPrimary },
   result: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  resultTitle: { fontFamily: fonts.regular, fontSize: 24, lineHeight: 29, color: colors.ink, marginTop: 12 },
+  resultTitle: { fontFamily: fonts.extrabold, fontSize: 24, lineHeight: 29, color: colors.ink, marginTop: 12 },
   resultSubtitle: { fontFamily: fonts.regular, fontSize: 14, lineHeight: 20, color: colors.slate, marginTop: 6, marginBottom: 18 },
 });

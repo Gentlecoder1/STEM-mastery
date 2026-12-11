@@ -494,7 +494,7 @@ const createStyles = () => StyleSheet.create({
     justifyContent: 'center',
   },
   headerCopy: { flex: 1, gap: 2 },
-  headerTitle: { fontFamily: fonts.regular, fontSize: 22, lineHeight: 25, color: colors.ink },
+  headerTitle: { fontFamily: fonts.extrabold, fontSize: 22, lineHeight: 25, color: colors.ink },
   headerSubtitle: { fontFamily: fonts.medium, fontSize: 10, lineHeight: 13, color: colors.slate },
   headerSpacer: { width: 42 },
 

@@ -126,7 +126,7 @@ const createStyles = (c: ThemeColors) => StyleSheet.create({
   },
   titleRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
   titleCopy: { flex: 1, gap: 4 },
-  title: { fontFamily: fonts.regular, fontSize: 22, lineHeight: 27, color: c.ink },
+  title: { fontFamily: fonts.extrabold, fontSize: 22, lineHeight: 27, color: c.ink },
   description: { fontFamily: fonts.regular, fontSize: 13, lineHeight: 18, color: c.slate },
   closeButton: {
     width: 36,

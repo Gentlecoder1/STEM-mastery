@@ -88,8 +88,20 @@ def test_list_topics(client: TestClient) -> None:
     response = client.get("/api/v1/subjects/physics/topics")
     assert response.status_code == 200
     assert response.json() == [
-        {"id": "topic-speed-velocity", "name": "Speed and velocity", "iri": None}
+        {"id": "topic-speed-velocity", "name": "Speed and velocity", "iri": None, "level": "SS1"},
+        {"id": "topic-projectiles", "name": "Projectiles", "iri": None, "level": "SS2"},
     ]
+
+
+def test_list_topics_filtered_by_class_level(client: TestClient) -> None:
+    response = client.get("/api/v1/subjects/physics/topics", params={"level": "SS2"})
+    assert response.status_code == 200
+    assert [topic["id"] for topic in response.json()] == ["topic-projectiles"]
+
+
+def test_list_topics_rejects_unknown_class_level(client: TestClient) -> None:
+    response = client.get("/api/v1/subjects/physics/topics", params={"level": "JSS3"})
+    assert response.status_code == 422
 
 
 def test_list_concepts_ordered_with_prerequisites(client: TestClient) -> None:
@@ -124,7 +136,9 @@ def test_topic_packet_returns_not_found_for_unknown_topic(client: TestClient) ->
     assert response.status_code == 404
 
 
-def test_topic_questions_include_mcq_and_theory_without_answer_keys(client: TestClient) -> None:
+def test_topic_questions_return_hashed_keys_without_exposing_answers(client: TestClient) -> None:
+    import hashlib
+
     response = client.get("/api/v1/topics/topic-speed-velocity/questions")
 
     assert response.status_code == 200
@@ -140,8 +154,17 @@ def test_topic_questions_include_mcq_and_theory_without_answer_keys(client: Test
     theory = next(question for question in questions if question["type"] == "theoretical")
     assert theory["prompt"] == "Which statement best describes velocity?"
     assert theory["options"] == []
+
+    def answer_hash(question_id: str, value: str) -> str:
+        return hashlib.sha256(f"{question_id}:{value}".encode()).hexdigest()
+
+    assert mcq["offlineKey"]["answerHash"] == answer_hash("q-velocity-1", "b")
+    assert theory["offlineKey"]["keywordHashes"] == [
+        answer_hash("q-velocity-3", "velocity"),
+        answer_hash("q-velocity-3", "vector"),
+    ]
     for question in questions:
-        for leaked in ("correctOption", "correctAnswer", "modelAnswer"):
+        for leaked in ("correctOption", "correctAnswer", "modelAnswer", "referenceAnswer"):
             assert leaked not in question
 
 

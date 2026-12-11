@@ -178,7 +178,7 @@ const createStyles = () => StyleSheet.create({
   searchHeader: { gap: 13, paddingHorizontal: 18, paddingBottom: 14 },
   content: { paddingHorizontal: 18, gap: 13 },
 
-  title: { fontFamily: fonts.regular, fontSize: 28, lineHeight: 32, color: colors.ink, paddingBottom: 2 },
+  title: { fontFamily: fonts.extrabold, fontSize: 28, lineHeight: 32, color: colors.ink, paddingBottom: 2 },
 
   field: {
     height: 52,

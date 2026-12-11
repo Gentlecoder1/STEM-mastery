@@ -34,8 +34,12 @@ async def list_subjects(repo: RepositoryDep) -> list[Subject]:
 
 
 @router.get("/subjects/{subject_id}/topics", response_model=list[Topic])
-async def list_topics(subject_id: str, repo: RepositoryDep) -> list[Topic]:
-    return [Topic(**row) for row in await repo.list_topics(subject_id)]
+async def list_topics(
+    subject_id: str,
+    repo: RepositoryDep,
+    level: str | None = Query(default=None, pattern="^SS[1-3]$"),
+) -> list[Topic]:
+    return [Topic(**row) for row in await repo.list_topics(subject_id, level)]
 
 
 @router.get("/concepts/search", response_model=list[ConceptSearchResult])

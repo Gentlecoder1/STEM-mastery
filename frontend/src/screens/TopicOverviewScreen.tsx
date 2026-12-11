@@ -264,7 +264,7 @@ const createStyles = () =>
     mapButtonTitle: { fontFamily: fonts.semibold, fontSize: 12, color: colors.primary },
     mapButtonSubtitle: { fontFamily: fonts.regular, fontSize: 10, color: colors.slate },
     sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-    sectionTitle: { fontFamily: fonts.regular, fontSize: 17, lineHeight: 21, color: colors.ink },
+    sectionTitle: { fontFamily: fonts.extrabold, fontSize: 17, lineHeight: 21, color: colors.ink },
     conceptList: { gap: 9 },
     conceptBlock: { gap: 8 },
     conceptRow: {

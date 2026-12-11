@@ -129,7 +129,7 @@ const createStyles = () => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  title: { fontFamily: fonts.regular, fontSize: 28, lineHeight: 32.2, color: colors.ink },
+  title: { fontFamily: fonts.extrabold, fontSize: 28, lineHeight: 32.2, color: colors.ink },
   subtitle: {
     fontFamily: fonts.medium,
     fontSize: 15,
